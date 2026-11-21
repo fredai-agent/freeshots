@@ -60,14 +60,5 @@ final class ScreenCaptureService: ScreenCapturing {
         return CaptureResult(image:image,name:name,target:target)
     }
 
-    // Compatibility for the coordinator until the common action dispatcher is wired.
-    func capture(_ mode:CaptureMode, includeWindowShadow:Bool, targetScreen:NSScreen? = nil,
-                 delaySeconds:Int = 0, onInteractiveSelection:(@MainActor () async -> Bool)? = nil) async throws -> NSImage? {
-        let screen = targetScreen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
-        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-        let result = try await capture(CaptureRequest(source:.selection(mode,displayUUID:id.map(Self.displayUUID)),
-            includeWindowShadow:includeWindowShadow,delaySeconds:mode == .display ? 0:delaySeconds))
-        return result?.image
-    }
-    enum Failure: Error { case permissionDenied, commandFailed, targetUnavailable }
+    enum Failure: Error, Equatable { case permissionDenied, commandFailed, targetUnavailable }
 }

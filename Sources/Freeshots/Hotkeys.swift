@@ -55,7 +55,7 @@ final class HotkeyCenter {
     private init() {
         onCapture = { mode in
             let coordinator = CaptureCoordinator.shared
-            coordinator.capture(mode) { coordinator.showFloatingEditor() }
+            Task { await coordinator.perform(.capture(mode)) }
         }
         if let data = UserDefaults.standard.data(forKey: defaultsKey),
            let saved = try? JSONDecoder().decode([String: ShortcutBinding].self, from: data) {

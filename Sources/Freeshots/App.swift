@@ -40,7 +40,7 @@ struct FreeshotsApp: App {
         .defaultSize(width: 420, height: 470)
         .windowResizability(.contentSize)
         .commands {
-            EditorMenuCommands(coordinator: coordinator, hasImage: menuState.hasImage)
+            EditorMenuCommands(coordinator: coordinator, hasImage: menuState.hasImage, recaptureReady: menuState.recaptureReady, isCapturing: menuState.isCapturing)
             CommandGroup(replacing: .appInfo) {
                 Button("About Freeshots") { delegate.showAboutFreeshots(nil) }
             }
@@ -56,6 +56,17 @@ final class CaptureCoordinator {
     var screenshot: NSImage? { didSet { EditorMenuState.shared.hasImage = screenshot != nil } }
     var screenshotName = ScreenshotExport.defaultName
     private(set) var hasRememberedScreenshot = false
+    private let captureService: any ScreenCapturing
+    private let preferences: UserDefaults
+    private let confirmDiscardHook: (() async -> Bool)?
+    private let hideEditorHook: (() -> Void)?
+    private let showEditorHook: (() -> Void)?
+    @ObservationIgnored private var availabilityObservers: [NSObjectProtocol] = []
+    private(set) var isCapturing = false { didSet { EditorMenuState.shared.isCapturing = isCapturing } }
+    private(set) var recaptureSession = RecaptureSession()
+    private(set) var recaptureAvailability: [CaptureMode:RecaptureAvailability] = [:] {
+        didSet { EditorMenuState.shared.recaptureReady = Set(recaptureAvailability.compactMap { $0.value == .ready ? $0.key:nil }) }
+    }
     var captureError: String?
     var screenRecordingPermissionMissing = false
     var statusMessage: String?
@@ -67,8 +78,8 @@ final class CaptureCoordinator {
     private func persistAppearance(_ value: ScreenshotAppearance, sourceID: UUID?) {
         guard ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" else { return }
         if let data = try? JSONEncoder().encode(value) {
-            UserDefaults.standard.set(data, forKey: "screenshotAppearance")
-            UserDefaults.standard.set(sourceID?.uuidString, forKey: "screenshotAppearanceSourcePresetID")
+            preferences.set(data, forKey: "screenshotAppearance")
+            preferences.set(sourceID?.uuidString, forKey: "screenshotAppearanceSourcePresetID")
         }
     }
 
@@ -99,15 +110,27 @@ final class CaptureCoordinator {
             || markup.cropRect != (savedCropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
-    private init() {
-        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { UserDefaults.standard.removeObject(forKey: "lastScreenshot") }
+    init(captureService: any ScreenCapturing = ScreenCaptureService.shared,
+         preferences: UserDefaults = .standard, confirmDiscard: (() async -> Bool)? = nil,
+         hideEditor: (() -> Void)? = nil, showEditor: (() -> Void)? = nil) {
+        self.captureService = captureService; self.preferences = preferences
+        self.confirmDiscardHook = confirmDiscard; self.hideEditorHook = hideEditor; self.showEditorHook = showEditor
+        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { preferences.removeObject(forKey: "lastScreenshot") }
         hasRememberedScreenshot = LastScreenshotStore.hasImage
         if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1",
-           let data = UserDefaults.standard.data(forKey: "screenshotAppearance"),
+           let data = preferences.data(forKey: "screenshotAppearance"),
            let value = try? JSONDecoder().decode(ScreenshotAppearance.self, from: data) {
-            markup.restoreWorkingAppearance(value, sourcePresetID: UserDefaults.standard.string(forKey: "screenshotAppearanceSourcePresetID").flatMap(UUID.init(uuidString:)))
+            markup.restoreWorkingAppearance(value, sourcePresetID: preferences.string(forKey: "screenshotAppearanceSourcePresetID").flatMap(UUID.init(uuidString:)))
         }
         markup.onWorkingAppearanceChange = { [weak self] value, source in self?.persistAppearance(value, sourceID: source) }
+        if preferences === UserDefaults.standard && ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" {
+            availabilityObservers.append(NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main) { [weak self] _ in
+                Task { @MainActor in await self?.refreshRecaptureAvailability() }
+            })
+            availabilityObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
+                Task { @MainActor in await self?.refreshRecaptureAvailability() }
+            })
+        }
     }
 
     func clearRememberedScreenshot() {
@@ -254,91 +277,96 @@ final class CaptureCoordinator {
         }
     }
 
-    func capture(_ mode: CaptureMode, timed: Bool = false, completion: @escaping @MainActor () -> Void) {
-        if hasUnsavedMarkup, !confirmClose() { return }
-        let previousMode = requestedMode
-        let wasEditorVisible = editorPanel?.isVisible == true
-        let pointerLocation = NSEvent.mouseLocation
-        let targetScreen = NSScreen.screens.first { $0.frame.contains(pointerLocation) } ?? NSScreen.main ?? NSScreen.screens.first
-        editorPanel?.orderOut(nil)
-        requestedMode = mode
-        captureError = nil
-        screenRecordingPermissionMissing = false
-        statusMessage = nil
-        let selectionCountdown: (@MainActor () async -> Bool)?
-        if timed && mode != .display {
-            selectionCountdown = {
-                let location = NSEvent.mouseLocation
-                let selectionScreen = NSScreen.screens.first { $0.frame.contains(location) }
-                    ?? targetScreen
-                guard let selectionScreen else { return false }
-                return await CaptureCountdownOverlay.shared.run(on: selectionScreen)
+    func refreshRecaptureAvailability() async {
+        var available: [CaptureMode:RecaptureAvailability] = [:]
+        for mode in CaptureMode.allCases {
+            if let target = recaptureSession.target(for:mode) {
+                let value = (try? await captureService.availability(of:target)) ?? .unavailable
+                if recaptureSession.target(for:mode) == target { available[mode] = value }
             }
-        } else {
-            selectionCountdown = nil
         }
-        Task {
-            do {
-                if timed, mode == .display, let targetScreen {
-                    guard await CaptureCountdownOverlay.shared.run(on: targetScreen) else {
-                        requestedMode = previousMode
-                        if wasEditorVisible { showFloatingEditor() }
-                        return
-                    }
-                }
-                let includeWindowShadow = UserDefaults.standard.bool(forKey: "includeWindowShadow")
-                guard let image = try await ScreenCaptureService.shared.capture(
-                    mode,
-                    includeWindowShadow: includeWindowShadow,
-                    targetScreen: timed ? targetScreen : nil,
-                    delaySeconds: timed ? 5 : 0,
-                    onInteractiveSelection: selectionCountdown
-                ) else {
-                    requestedMode = previousMode
-                    if wasEditorVisible { showFloatingEditor() }
+        recaptureAvailability = available
+    }
+
+    func perform(_ action: CaptureAction, timed: Bool = false) async {
+        guard !isCapturing else { return }
+        isCapturing = true
+        defer { isCapturing = false }
+        let previousMode = requestedMode
+        let wasVisible = editorPanel?.isVisible == true
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let displayID = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        do {
+            let source: CaptureSource
+            if action.isRecapture {
+                guard let target = recaptureSession.target(for:action.mode) else { return }
+                let previouslyReady = recaptureAvailability[action.mode] == .ready
+                let ready = try await captureService.availability(of:target)
+                recaptureAvailability[action.mode] = ready
+                guard ready == .ready else {
+                    if previouslyReady { reportUnavailable(action.mode) }
                     return
                 }
-                screenshot = image
-                screenshotName = mode == .window ? ScreenshotExport.capturedWindowName() : ScreenshotExport.defaultName
-                editorPanel?.title = screenshotName
-                var couldNotRememberScreenshot = false
-                if UserDefaults.standard.object(forKey: "rememberLastScreenshot") as? Bool ?? true {
-                    let saved = LastScreenshotStore.save(image, name: screenshotName)
-                    hasRememberedScreenshot = saved || LastScreenshotStore.hasImage
-                    couldNotRememberScreenshot = !saved
-                }
-                requestedMode = mode
-                captureError = nil
-                screenRecordingPermissionMissing = false
-                statusMessage = couldNotRememberScreenshot ? "Unable to remember the last screenshot." : nil
-                savedAnnotations = nil
-                markup.reset()
-                savedCropRect = markup.cropRect
-                markup.activeArrowStyle = .solid
-                markup.activeTool = .arrow
-                completion()
-            } catch ScreenCaptureService.Failure.permissionDenied {
-                screenRecordingPermissionMissing = true
-                captureError = "Freeshots needs Screen Recording access to capture your screen. Allow it in System Settings, then try again."
-                if screenshot == nil {
-                    completion()
-                } else {
-                    requestedMode = previousMode
-                    statusMessage = captureError
-                    if wasEditorVisible { showFloatingEditor() }
-                }
-            } catch {
-                let message = "Unable to capture the screen. Check Screen Recording access and try again."
-                if screenshot == nil {
-                    captureError = message
-                    completion()
-                } else {
-                    requestedMode = previousMode
-                    statusMessage = message
-                    if wasEditorVisible { showFloatingEditor() }
-                }
+                source = .target(target)
+            } else { source = .selection(action.mode,displayUUID:displayID.map(ScreenCaptureService.displayUUID)) }
+            if hasUnsavedMarkup {
+                let confirmed: Bool
+                if let confirmDiscardHook { confirmed = await confirmDiscardHook() }
+                else { confirmed = confirmClose() }
+                guard confirmed else { return }
+            }
+            if let hideEditorHook { hideEditorHook() } else { editorPanel?.orderOut(nil) }
+            let request = CaptureRequest(source:source,includeWindowShadow:preferences.bool(forKey:"includeWindowShadow"),delaySeconds:timed && !action.isRecapture ? 5:0)
+            guard let result = try await captureService.capture(request) else {
+                if wasVisible { revealEditor() }
+                return
+            }
+            // Image and target are accepted together only after successful capture.
+            screenshot = result.image
+            screenshotName = result.name
+            editorPanel?.title = screenshotName
+            requestedMode = action.mode
+            recaptureSession.recordSuccess(result.target)
+            savedAnnotations = nil
+            markup.reset()
+            savedCropRect = markup.cropRect
+            markup.activeArrowStyle = .solid; markup.activeTool = .arrow
+            captureError = nil; screenRecordingPermissionMissing = false; statusMessage = nil
+            if preferences.object(forKey:"rememberLastScreenshot") as? Bool ?? true {
+                let saved = LastScreenshotStore.save(result.image,name:result.name)
+                hasRememberedScreenshot = saved || LastScreenshotStore.hasImage
+                if !saved { statusMessage = "Unable to remember the last screenshot." }
+            }
+            await refreshRecaptureAvailability()
+            revealEditor()
+        } catch {
+            requestedMode = previousMode
+            if error is CancellationError { if wasVisible { revealEditor() }; return }
+            if case ScreenCaptureService.Failure.targetUnavailable = error { reportUnavailable(action.mode) }
+            else {
+                screenRecordingPermissionMissing = (error as? ScreenCaptureService.Failure) == .permissionDenied
+                let message = screenRecordingPermissionMissing
+                    ? "Freeshots needs Screen Recording access to capture your screen. Allow it in System Settings, then try again."
+                    : "Unable to capture the screen. Check Screen Recording access and try again."
+                if screenshot == nil { captureError = message } else { statusMessage = message }
+                if wasVisible || screenshot == nil { revealEditor() }
             }
         }
+    }
+
+    private func revealEditor() {
+        if let showEditorHook { showEditorHook() } else { showFloatingEditor() }
+    }
+    private func reportUnavailable(_ mode: CaptureMode) {
+        let message: String
+        switch mode {
+        case .area: message = "The previous area is unavailable. Use Capture Area to select it again."
+        case .window: message = "The previous window is unavailable. Use Capture Window to select a window."
+        case .display: message = "The previous screen is unavailable. Reconnect it or use Capture Display."
+        }
+        recaptureAvailability[mode] = .unavailable
+        if screenshot == nil { captureError = message } else { statusMessage = message }
+        revealEditor()
     }
 
     func copyScreenshot() {
@@ -409,8 +437,8 @@ final class CaptureCoordinator {
                 self?.savedAnnotations = self?.markup.annotations
                 self?.savedCropRect = self?.markup.cropRect
                 self?.statusMessage = "Saved"
-                if UserDefaults.standard.object(forKey: "rememberLastScreenshot") as? Bool ?? true {
-                    UserDefaults.standard.set(self?.screenshotName, forKey: "lastScreenshotName")
+                if self?.preferences.object(forKey: "rememberLastScreenshot") as? Bool ?? true {
+                    self?.preferences.set(self?.screenshotName, forKey: "lastScreenshotName")
                 }
             } catch {
                 self?.statusMessage = "Unable to save screenshot. Choose another location or try again."
@@ -545,6 +573,7 @@ private struct CaptureMenu: View {
         menuContent
             .onAppear {
                 coordinator.refreshClipboardAvailability()
+                Task { await coordinator.refreshRecaptureAvailability() }
                 delegate.setAboutWindowOpener { openWindow(id: "about") }
             }
     }
@@ -562,6 +591,11 @@ private struct CaptureMenu: View {
         Button("Capture Area") { open(.area) }
         Button("Capture Window") { open(.window) }
         Button("Capture Display") { open(.display) }
+        Divider()
+        ForEach(CaptureAction.allCases.filter(\.isRecapture)) { action in
+            Button(action.title) { Task { await coordinator.perform(action) } }
+                .disabled(coordinator.isCapturing || coordinator.recaptureAvailability[action.mode] != .ready)
+        }
         Divider()
         Button("Capture Area in 5 Seconds") { open(.area, timed: true) }
         Button("Capture Window in 5 Seconds") { open(.window, timed: true) }
@@ -581,7 +615,7 @@ private struct CaptureMenu: View {
     }
 
     private func open(_ mode: CaptureMode, timed: Bool = false) {
-        coordinator.capture(mode, timed: timed) { coordinator.showFloatingEditor() }
+        Task { await coordinator.perform(.capture(mode),timed:timed) }
     }
 }
 
