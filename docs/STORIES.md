@@ -484,7 +484,7 @@ Status: updated — the About window uses an animated, pointer-reactive gradient
 
 ## M3 — Appearance presets and session recapture
 
-Design draft: [Saved appearance presets and recapture](superpowers/specs/2026-11-21-presets-and-recapture-design.md). These stories are planned, not implemented. Preset surfaces and defaults remain proposals; independent recapture commands and session-only targets are confirmed.
+Approved design: [Saved appearance presets and recapture](superpowers/specs/2026-11-21-presets-and-recapture-design.md). These stories are planned, not implemented. The user accepted the preset surfaces, defaults, and three independent session-only recapture commands. Implementation plans are linked from the design.
 
 ### S-022 Save an appearance preset
 

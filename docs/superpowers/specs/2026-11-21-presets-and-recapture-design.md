@@ -1,7 +1,7 @@
 # Saved appearance presets and recapture
 
 Date: 2026-11-21
-Status: Design draft; no product implementation authorized by this document.
+Status: Approved by the user. Implementation plans are prepared separately; product implementation has not started.
 
 ## Intent and decisions
 
@@ -12,7 +12,7 @@ Confirmed by the user:
 - Each action remembers its own last successful target independently. A window capture does not replace the remembered area or screen.
 - Targets exist only for the current Freeshots session. A matching successful capture since launch is required to enable each command. There is no time-based expiry within a session.
 
-The preset interactions, default shortcuts, target-unavailability rules, and capture-service changes below are proposed design decisions, not additional user approvals. Applying a preset continues today's behavior: the resulting appearance is used for later captures and opened images, including after relaunch.
+The user accepted the complete proposal, including preset interactions, default shortcuts, target-unavailability rules, and capture-service changes. Applying a preset continues today's behavior: the resulting appearance is used for later captures and opened images, including after relaunch.
 
 ## Goals, constraints, and exclusions
 
@@ -26,11 +26,11 @@ The preset interactions, default shortcuts, target-unavailability rules, and cap
 
 ### Presets
 
-1. **Dedicated Presets popover — proposed.** Add one control at the start of the existing styling group, with saved styles and their management actions together. It makes whole-appearance styles distinct from the Background color choices. Cost: one additional toolbar control.
+1. **Dedicated Presets popover — approved.** Add one control at the start of the existing styling group, with saved styles and their management actions together. It makes whole-appearance styles distinct from the Background color choices. Cost: one additional toolbar control.
 2. Put presets inside Background or Fine Tune. Avoids an additional toolbar control, but hides a feature that also controls ratio and device frame under an incomplete label.
 3. Put preset management in Settings. Keeps the editor smaller, but separates saving and applying a style from the screenshot being styled.
 
-The user has not selected among the preset approaches. This draft uses option 1 as the recommendation for review.
+The user accepted option 1 with the complete design proposal.
 
 ### Recapture
 
@@ -100,7 +100,7 @@ Undoing deletion restores the source association only if the working appearance,
 
 Add a group after the existing immediate capture commands:
 
-| Command | Proposed default | Target |
+| Command | Default | Target |
 |---|---|---|
 | Recapture Area | Control-Option-Command-4 | Last successfully captured area |
 | Recapture Window | Control-Option-Command-5 | Last successfully captured window |
@@ -126,7 +126,7 @@ Validate availability when opening the menu and immediately before any command e
 
 Window capture uses window content even if another window overlaps it, consistent with ordinary window capture. Area and screen recapture capture their current visible screen content. Do not carry redactions or other marks into fresh content.
 
-Proposed raster contract for spanning regions: use a single output scale equal to the largest backing scale among intersecting displays. Output bounds are the stored desktop rectangle rounded outward once to that raster grid; output width and height follow those raster bounds. Capture each display portion at native resolution, upscaling lower-scale portions only as needed; do not downsample higher-scale content. Gaps between displays are transparent. Use the same rule for initial area capture and its recapture. Prefer a single ScreenCaptureKit request if it satisfies this contract; otherwise compose display portions locally. This is an explicit proposed default to verify against the current native capture output during the feasibility check, not a claim that mixed-scale output has already been tested.
+Raster contract for spanning regions: use a single output scale equal to the largest backing scale among intersecting displays. Output bounds are the stored desktop rectangle rounded outward once to that raster grid; output width and height follow those raster bounds. Capture each display portion at native resolution, upscaling lower-scale portions only as needed; do not downsample higher-scale content. Gaps between displays are transparent. Use the same rule for initial area capture and its recapture. Prefer a single ScreenCaptureKit request if it satisfies this contract; otherwise compose display portions locally. Verify this approved contract against the current native capture output during the feasibility check; mixed-scale output has not yet been tested.
 
 ### Execution, errors, and feedback
 
@@ -147,9 +147,9 @@ A shortcut always freshly revalidates its target, including a target previously 
 
 The current `ScreenCaptureService` shells out to native interactive `screencapture` and returns only `NSImage`. The current window name is inferred after capture; it is not a reliable target identity. New recapture commands alone cannot recover missing selection geometry or window identity from that result.
 
-Proposed implementation boundary: return a typed capture result with image, screenshot name, and the actual selected target. Keep capture modes separate from actions: three capture modes, six immediate capture/recapture actions. Preserve existing shortcut storage keys and hotkey identifiers for the original three actions.
+Implementation boundary: return a typed capture result with image, screenshot name, and the actual selected target. Keep capture modes separate from actions: three capture modes, six immediate capture/recapture actions. Preserve existing shortcut storage keys and hotkey identifiers for the original three actions.
 
-Use Freeshots-owned area and window selectors to obtain authoritative geometry/identity, then public ScreenCaptureKit screenshot APIs for the selected target. Area selection must retain the existing story's draggable rectangle, edge adjustment, dimensions, Return confirmation, Escape cancellation, and keyboard controls. Window selection highlights one eligible window and confirms with a click; Escape cancels. The timed variants use the same confirmed target, then the existing five-second countdown. Window and area selectors must be operable without adding Accessibility or Input Monitoring permission. This is a proposed change to the original selection implementation and must be reviewed with the design.
+Use Freeshots-owned area and window selectors to obtain authoritative geometry/identity, then public ScreenCaptureKit screenshot APIs for the selected target. Area selection must retain the existing story's draggable rectangle, edge adjustment, dimensions, Return confirmation, Escape cancellation, and keyboard controls. Window selection highlights one eligible window and confirms with a click; Escape cancels. The timed variants use the same confirmed target, then the existing five-second countdown. Window and area selectors must be operable without adding Accessibility or Input Monitoring permission. This selection-implementation change is part of the approved proposal, subject to the feasibility check below.
 
 The installed macOS SDK documents `SCScreenshotManager.captureScreenshot(rect:configuration:completionHandler:)` for desktop rectangles in points across displays, and `captureScreenshot(contentFilter:configuration:completionHandler:)` for filtered content, both available on macOS 26. Use explicit pixel sizing and verify coordinate conversion, Retina/mixed-scale output, cursor exclusion, and window-shadow behavior during implementation. Never infer target identity from mouse-up timing, image dimensions, titles, or undocumented screenshot metadata. No broad migration of unrelated capture or rendering code is required.
 
@@ -175,4 +175,10 @@ Suggested implementation order: presets and their editor history integration; ca
 
 ## Builder review
 
-An independent builder check identified three choices that are now explicit proposals: conflicting new shortcut defaults remain unassigned and Restore Defaults is atomic; mixed-scale area output uses the largest participating backing scale; deletion Undo restores the source association only if the working context is unchanged. The capture feasibility check remains implementation work, not a completed validation result.
+An independent builder check identified three choices made explicit in the accepted proposal: conflicting new shortcut defaults remain unassigned and Restore Defaults is atomic; mixed-scale area output uses the largest participating backing scale; deletion Undo restores the source association only if the working context is unchanged. The capture feasibility check remains implementation work, not a completed validation result.
+
+## Implementation plans
+
+The two subsystems have separate plans and can ship independently. Implement presets first, then recapture:
+- [Saved appearance presets](../plans/2026-11-21-appearance-presets.md)
+- [Session recapture](../plans/2026-11-21-session-recapture.md)
