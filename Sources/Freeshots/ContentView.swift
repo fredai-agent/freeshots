@@ -61,6 +61,9 @@ struct ContentView: View {
                 .background(Ink.surface)
             }
         }
+        .sheet(item: Binding(get: { coordinator.presetNamingRequest }, set: { coordinator.presetNamingRequest = $0 })) { request in
+            PresetNamingSheet(request: request, controller: coordinator.presets)
+        }
         .focusEffectDisabled()
         .onDeleteCommand { coordinator.markup.removeSelected() }
     }
@@ -69,6 +72,7 @@ struct ContentView: View {
 private struct EditorToolbar: View {
     @Bindable var coordinator: CaptureCoordinator
     @FocusState.Binding var textFieldFocused: Bool
+    @FocusState private var presetsFocused: Bool
     @State private var backgroundPresented = false
     @State private var aspectRatioPresented = false
     @State private var deviceFramePresented = false
@@ -191,6 +195,19 @@ private struct EditorToolbar: View {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
 
             toolbarDivider
+
+            Button { coordinator.presetsPresented.toggle() } label: { Image(systemName: "square.stack") }
+                .focused($presetsFocused)
+                .onChange(of: coordinator.presetNamingRequest?.id) { _, request in
+                    if request == nil { presetsFocused = true }
+                }
+                .buttonStyle(KitToolButtonStyle(selected: coordinator.presetsPresented))
+                .help("Choose or save an appearance preset")
+                .accessibilityLabel("Appearance Presets")
+                .accessibilityValue(coordinator.presets.sourcePreset.flatMap { coordinator.presets.activePresetID == $0.id ? $0.name : nil } ?? "Custom")
+                .popover(isPresented: Binding(get: { coordinator.presetsPresented }, set: { coordinator.presetsPresented = $0 })) {
+                    AppearancePresetsView(controller: coordinator.presets, hasImage: coordinator.screenshot != nil, onRequestName: coordinator.requestPresetName)
+                }
 
             Button { backgroundPresented = true } label: { Image(systemName: "paintpalette") }
                 .buttonStyle(KitToolButtonStyle(selected: backgroundPresented))

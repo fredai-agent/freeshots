@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 import Vision
+import ScreenCaptureKit
 import FreeshotsCore
 import FreeshotsRendering
 
@@ -11,6 +12,7 @@ struct FreeshotsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var coordinator = CaptureCoordinator.shared
     @State private var hotkeys = HotkeyCenter.shared
+    @ObservedObject private var menuState = EditorMenuState.shared
 
     var body: some Scene {
         MenuBarExtra("Freeshots", systemImage: "viewfinder") {
@@ -38,6 +40,7 @@ struct FreeshotsApp: App {
         .defaultSize(width: 420, height: 470)
         .windowResizability(.contentSize)
         .commands {
+            EditorMenuCommands(coordinator: coordinator, hasImage: menuState.hasImage)
             CommandGroup(replacing: .appInfo) {
                 Button("About Freeshots") { delegate.showAboutFreeshots(nil) }
             }
@@ -50,7 +53,7 @@ struct FreeshotsApp: App {
 final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
     var requestedMode: CaptureMode?
-    var screenshot: NSImage?
+    var screenshot: NSImage? { didSet { EditorMenuState.shared.hasImage = screenshot != nil } }
     var screenshotName = ScreenshotExport.defaultName
     private(set) var hasRememberedScreenshot = false
     var captureError: String?
@@ -70,6 +73,23 @@ final class CaptureCoordinator {
     }
 
     var markup = MarkupDocument()
+    var presetsPresented = false
+    var presetNamingRequest: PresetNamingRequest?
+    @ObservationIgnored lazy var presets: AppearancePresetController = {
+        let preview = ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] == "1"
+        let url = preview ? FileManager.default.temporaryDirectory.appendingPathComponent("Freeshots-preview-\(UUID()).json") : AppearancePresetStore.defaultURL
+        let controller = AppearancePresetController(store: AppearancePresetStore(url: url), document: markup)
+        controller.load()
+        return controller
+    }()
+
+    func requestPresetName(_ request: PresetNamingRequest) {
+        presetsPresented = false
+        Task { @MainActor in
+            await Task.yield()
+            presetNamingRequest = request
+        }
+    }
     private var savedAnnotations: [ScreenshotMark]?
     private var savedCropRect: CGRect?
     private var editorPanel: NSPanel?
@@ -80,9 +100,10 @@ final class CaptureCoordinator {
     }
 
     private init() {
-        UserDefaults.standard.removeObject(forKey: "lastScreenshot")
+        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { UserDefaults.standard.removeObject(forKey: "lastScreenshot") }
         hasRememberedScreenshot = LastScreenshotStore.hasImage
-        if let data = UserDefaults.standard.data(forKey: "screenshotAppearance"),
+        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1",
+           let data = UserDefaults.standard.data(forKey: "screenshotAppearance"),
            let value = try? JSONDecoder().decode(ScreenshotAppearance.self, from: data) {
             markup.restoreWorkingAppearance(value, sourcePresetID: UserDefaults.standard.string(forKey: "screenshotAppearanceSourcePresetID").flatMap(UUID.init(uuidString:)))
         }
@@ -514,22 +535,6 @@ private enum LastScreenshotStore {
     }
 }
 
-enum CaptureMode: CaseIterable, Identifiable {
-    case area
-    case window
-    case display
-
-    var title: String {
-        switch self {
-        case .area: "Capture Area"
-        case .window: "Capture Window"
-        case .display: "Capture Display"
-        }
-    }
-
-    var id: Self { self }
-}
-
 private struct CaptureMenu: View {
     let delegate: AppDelegate
     @Environment(CaptureCoordinator.self) private var coordinator
@@ -616,6 +621,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] == "1" else { return }
+        NSApp.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_DARK"] == "1" ? .darkAqua : .aqua)
         let image = NSImage(size: NSSize(width: 1200, height: 760))
         image.lockFocus()
         NSColor(calibratedRed: 0.94, green: 0.96, blue: 0.98, alpha: 1).setFill()
@@ -633,10 +639,59 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             CaptureCoordinator.shared.appearance.frame = .window
             CaptureCoordinator.shared.appearance.aspectRatio = .sixteenByNine
         }
-        CaptureCoordinator.shared.showFloatingEditor()
+        let coordinator = CaptureCoordinator.shared
+        let page = ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_PAGE"] ?? ""
+        if page.hasPrefix("presets"), page != "presets-empty" {
+            try? coordinator.presets.save(name: "Documentation")
+            coordinator.appearance = .init(backdrop: .lagoon, padding: 64, frame: .window)
+            try? coordinator.presets.save(name: "Product Images")
+            coordinator.appearance = .init(backdrop: .transparent, padding: 0, shadowEnabled: false)
+            try? coordinator.presets.save(name: "Plain")
+            if let first = coordinator.presets.presets.first { coordinator.presets.apply(id: first.id) }
+        }
+        coordinator.showFloatingEditor()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if page == "presets-save" || page == "presets-name-error" { coordinator.requestPresetName(.save) }
+            else if page == "presets-rename", let id = coordinator.presets.sourcePreset?.id { coordinator.requestPresetName(.rename(id)) }
+            else if page.hasPrefix("presets") {
+                if page == "presets-update" { coordinator.appearance.padding = 96 }
+                if page == "presets-delete", let id = coordinator.presets.sourcePreset?.id { try? coordinator.presets.delete(id: id) }
+                coordinator.presetsPresented = true
+            }
+        }
         if let snapshotPath = ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_SNAPSHOT"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 CaptureCoordinator.shared.writePreviewSnapshot(to: URL(fileURLWithPath: snapshotPath))
+                for (index, window) in NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).enumerated() {
+                    if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                        content.cacheDisplay(in: content.bounds, to: rep)
+                        let path = URL(fileURLWithPath: snapshotPath).deletingPathExtension().appendingPathExtension("surface-\(index).png")
+                        try? rep.representation(using: .png, properties: [:])?.write(to: path)
+                    }
+                }
+                let ids = NSApp.windows.filter(\.isVisible).compactMap { UInt32(exactly: $0.windowNumber) }.filter { $0 > 0 }
+                let idsURL = URL(fileURLWithPath: snapshotPath).appendingPathExtension("window-ids.json")
+                try? JSONEncoder().encode(ids).write(to: idsURL)
+                Task { @MainActor in
+                    if CGPreflightScreenCaptureAccess(), let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) {
+                        let ownIDs = Set(NSApp.windows.filter(\.isVisible).compactMap { UInt32(exactly: $0.windowNumber) })
+                        for window in content.windows where ownIDs.contains(window.windowID) {
+                            let configuration = SCScreenshotConfiguration()
+                            configuration.showsCursor = false
+                            configuration.ignoreShadows = true
+                            if let output = try? await SCScreenshotManager.captureScreenshot(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration),
+                               let image = output.sdrImage,
+                               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                                let url = URL(fileURLWithPath: snapshotPath).deletingPathExtension().appendingPathExtension("native-\(window.windowID).png")
+                                try? png.write(to: url)
+                            }
+                        }
+                    }
+                    if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EXIT"] == "1" {
+                        for window in NSApp.windows where window.sheetParent != nil { window.sheetParent?.endSheet(window) }
+                        exit(0)
+                    }
+                }
             }
         }
     }

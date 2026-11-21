@@ -1,3 +1,4 @@
+import FreeshotsCore
 import AppKit
 
 @MainActor
@@ -79,6 +80,7 @@ final class ScreenCaptureService {
     enum Failure: Error {
         case permissionDenied
         case commandFailed
+        case targetUnavailable
     }
 }
 

@@ -1,3 +1,4 @@
+import FreeshotsCore
 import SwiftUI
 import ServiceManagement
 

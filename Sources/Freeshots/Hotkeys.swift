@@ -1,3 +1,4 @@
+import FreeshotsCore
 import Carbon.HIToolbox
 import Observation
 import SwiftUI
@@ -62,6 +63,7 @@ final class HotkeyCenter {
                 if let binding = saved[mode.storageKey] { bindings[mode] = binding }
             }
         }
+        guard ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" else { return }
         installHandler()
         for mode in CaptureMode.allCases where !register(mode, binding: bindings[mode]!) {
             errors[mode] = "Shortcut already in use. Choose another combination."
