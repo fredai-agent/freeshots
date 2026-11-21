@@ -53,8 +53,7 @@ final class ScreenCaptureService: ScreenCapturing {
                 name = title.isEmpty ? (match.owningApplication?.applicationName ?? name):title
             }
         case .screen(let uuid):
-            guard let display = currentDisplaySnapshots().first(where: { $0.uuid == uuid }) else { throw Failure.targetUnavailable }
-            image = try await captureArea(.init(rect:display.bounds,displays:[display]))
+            image = try await captureScreen(displayUUID:uuid)
         }
         try Task.checkCancellation()
         return CaptureResult(image:image,name:name,target:target)

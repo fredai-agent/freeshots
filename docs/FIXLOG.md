@@ -59,3 +59,44 @@ Cause: the normalized crop's top-origin Y coordinate was inverted when convertin
 Fix: map the crop's `minY` directly to the CGImage pixel row, and keep the drag gesture in a named canvas coordinate space.
 
 Rule: always convert crop coordinates using the target image API's documented origin; do not invert Y unless that API uses a bottom-origin coordinate system.
+
+
+## Editor toolbar exposed one repeated accessibility label
+
+Symptom: Accessibility inspection reported every toolbar button as “Screenshot editing tools”.
+
+Cause: the containing toolbar supplied a label without containing its children's accessibility elements.
+
+Fix: give the toolbar containment semantics so each button keeps its own label.
+
+Rule: inspect individual accessibility controls after labeling a composite container.
+
+## Restored shortcuts stopped dispatching after a failed reset
+
+Symptom: Restore Defaults failed, restored the previous Carbon registration, and its shortcut still did nothing.
+
+Cause: dispatch treated the reset error as proof that the current registration was unavailable.
+
+Fix: dispatch registered actions through the common availability check; retain the inline registration error separately. A regression test verifies one dispatch after rollback.
+
+Rule: report a failed settings operation without disabling a successfully restored working configuration.
+
+## A disconnected display could crash target lookup
+
+Symptom: looking up a display whose ID disappeared could unwrap a nil display UUID.
+
+Cause: CGDisplayCreateUUIDFromDisplayID can return nil for an unavailable ID.
+
+Fix: return an empty identity and skip it when constructing display snapshots; a regression test with UInt32.max failed before the fix and passes afterward.
+
+Rule: revalidate optional OS identities instead of force-unwrapping them across hardware changes.
+
+## Area selection showed point dimensions
+
+Symptom: a Retina selection displayed its logical point dimensions instead of its captured pixel dimensions.
+
+Cause: the selector label bypassed AreaRasterLayout.
+
+Fix: derive the label from the same backing-scale and outward-rounding calculation as capture, verified with a fractional-origin Retina fixture.
+
+Rule: derive capture dimensions from the actual raster contract used to export pixels.

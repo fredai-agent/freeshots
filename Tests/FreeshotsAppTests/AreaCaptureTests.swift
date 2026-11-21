@@ -17,3 +17,11 @@ import FreeshotsCore
     let invalid = AreaCaptureTarget(rect: CGRect(x: 0, y: 0, width: 10, height: 10), displays: [])
     await #expect(throws: (any Error).self) { try await ScreenCaptureService.shared.captureArea(invalid) }
 }
+
+@MainActor @Test func selectorDimensionsUseBackingScale() throws {
+    let display = DisplayCaptureSnapshot(uuid:"retina",bounds:CGRect(x:0,y:0,width:1000,height:800),scale:2,rotation:0)
+    let selector = AreaCaptureSelector(displays:{[display]})
+    let size = try #require(selector.pixelSize(for:CGRect(x:10.25,y:20.25,width:100,height:80)))
+    #expect(size == CGSize(width:201,height:161))
+    #expect(selector.pixelSize(for:.zero) == nil)
+}

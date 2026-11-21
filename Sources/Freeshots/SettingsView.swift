@@ -210,45 +210,46 @@ private struct GeneralSettingsPane: View {
 
 private struct ShortcutSettingsPane: View {
     @Environment(HotkeyCenter.self) private var hotkeys
-    @State private var recordingMode: CaptureMode?
+    @State private var recordingAction: CaptureAction?
 
     var body: some View {
         Form {
             Section("Keyboard Shortcuts") {
-                ForEach(CaptureMode.allCases) { mode in
+                ForEach(CaptureAction.allCases) { action in
                     HStack {
-                        Text(mode.title)
+                        Text(action.title)
                         Spacer(minLength: 12)
                         VStack(alignment: .leading, spacing: 4) {
                             ShortcutCaptureField(
-                                isRecording: recordingMode == mode,
-                                binding: hotkeys.bindings[mode] ?? ShortcutBinding.defaults[mode]!,
+                                isRecording: recordingAction == action,
+                                actionTitle: action.title,
+                                binding: hotkeys.bindings[action]?.binding,
                                 onChange: { binding in
-                                    hotkeys.set(binding, for: mode)
-                                    if hotkeys.errors[mode] == nil { recordingMode = nil }
+                                    hotkeys.set(binding, for: action)
+                                    if hotkeys.errors[action] == nil { recordingAction = nil }
                                 },
-                                onCancel: { recordingMode = nil }
+                                onCancel: { recordingAction = nil }
                             )
-                            .frame(width: 150, height: 28)
-                            .background(Ink.surface, in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Ink.divider, lineWidth: 1))
-                            if let error = hotkeys.errors[mode] {
+                            .frame(width: 152, height: 28)
+                            .background(Ink.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.divider, lineWidth: 1))
+                            if let error = hotkeys.errors[action] {
                                 Text(error)
                                     .font(.caption)
                                     .foregroundStyle(.red)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        Button(recordingMode == mode ? "Listening…" : "Record") {
-                            recordingMode = recordingMode == mode ? nil : mode
+                        Button(recordingAction == action ? "Listening…" : "Record") {
+                            recordingAction = recordingAction == action ? nil : action
                         }
                         .buttonStyle(.borderless)
-                        .frame(width: 82, alignment: .trailing)
+                        .frame(width: 84, alignment: .trailing)
                     }
                 }
                 Button("Restore Defaults") {
                     hotkeys.restoreDefaults()
-                    recordingMode = nil
+                    recordingAction = nil
                 }
             }
         }

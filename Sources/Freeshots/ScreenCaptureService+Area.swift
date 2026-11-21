@@ -4,12 +4,15 @@ import FreeshotsCore
 
 extension ScreenCaptureService {
     static func displayUUID(_ id: CGDirectDisplayID) -> String {
-        CFUUIDCreateString(nil, CGDisplayCreateUUIDFromDisplayID(id).takeRetainedValue()) as String
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return "" }
+        return CFUUIDCreateString(nil,uuid) as String
     }
     static func currentDisplaySnapshots() -> [DisplayCaptureSnapshot] {
         NSScreen.screens.compactMap { screen in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { return nil }
-            return .init(uuid: displayUUID(id), bounds: CGDisplayBounds(id), scale: screen.backingScaleFactor, rotation: CGDisplayRotation(id))
+            let uuid = displayUUID(id)
+            guard !uuid.isEmpty else { return nil }
+            return .init(uuid: uuid, bounds: CGDisplayBounds(id), scale: screen.backingScaleFactor, rotation: CGDisplayRotation(id))
         }
     }
     func currentDisplaySnapshots() -> [DisplayCaptureSnapshot] { Self.currentDisplaySnapshots() }

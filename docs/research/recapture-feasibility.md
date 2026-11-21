@@ -13,3 +13,9 @@ Checked locally during implementation, 2026-11-21. No screenshot data is committ
 ## Pending physical checks
 
 Only one display is connected. Mixed-scale spanning areas, rotation, reconnects, and multiple physical displays remain manual checks; numerical layout and availability transitions have independent fixture tests in the implementation. Off-Space and same-process window-ID reuse are not reproducibly forced by this probe; match window ID, PID, and process launch date and do not substitute by title. Do not claim these physical checks passed based on fixture tests.
+
+## Live integration result
+
+`tools/check-recapture-runtime.py` passed against a separately bundled synthetic source app, using real registered global keys while that source app was active. Recapture Window changed from 800×544 to 1000×664 pixels after the same window resized. Interleaved Recapture Area remained 200×160 pixels and retained its independent target. Both captured the changed blue-to-green source pixels, with one accepted capture per keypress. Seven captures passed, including ordinary window/area selection and a 5120×2880 Recapture Screen against an opaque synthetic full-display cover. Expected backing dimensions came independently from CGDisplayCopyDisplayMode.pixelWidth/pixelHeight; CGDisplayPixelsWide reported logical dimensions on this scaled display. Hiding the editor before area capture also excluded its composition and controls from the captured pixels.
+
+The synthetic source must be a proper app bundle: a bare Swift interpreter/tool process is not a reliable NSRunningApplication activation/launch-identity fixture. The harness builds and signs this fixture inside build/, installs nothing, and keeps source metadata and reports local. It uses isolated preview preferences and does not remember screenshots.

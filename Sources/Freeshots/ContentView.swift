@@ -304,6 +304,7 @@ private struct EditorToolbar: View {
         .padding(.horizontal, 12)
         .frame(height: 48)
         .background(.regularMaterial)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Screenshot editing tools")
         .environment(hoverPopups)
     }

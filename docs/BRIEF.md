@@ -13,7 +13,7 @@ Skitch for screenshot markup and the built-in capture flow for everyday screensh
 3. Review the capture in the Floating Editor, crop the screenshot itself, and add or adjust markup.
 4. Copy recognized text from a screenshot using on-device text recognition.
 5. Deliver the finished screenshot through clipboard copy, Save, or drag-to-file.
-6. Planned: save named appearance presets and recapture the last area, window, or screen independently during the current app session. See the [approved design](superpowers/specs/2026-11-21-presets-and-recapture-design.md).
+6. Save named appearance presets and recapture the last area, window, or screen independently during the current app session. See the [approved design](superpowers/specs/2026-11-21-presets-and-recapture-design.md).
 
 ## Data
 

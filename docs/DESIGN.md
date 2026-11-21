@@ -18,6 +18,9 @@ Menu bar extra with capture overlays, a floating screenshot editor, and a Settin
 | Capture Area | Menu bar and app menu | User-configurable |
 | Capture Window | Menu bar and app menu | User-configurable |
 | Capture Display | Menu bar and app menu | User-configurable |
+| Recapture Area / Window / Screen | Menu bar and File menu | Control-Option-Command-4 / 5 / 6, configurable |
+| Appearance Presets | Floating Editor and Format menu | Menu/keyboard navigation |
+| Save Appearance Preset | Presets popover and Format menu | Menu/keyboard navigation |
 | Copy screenshot | Floating Editor, Edit menu | Command-C |
 | Save screenshot | Floating Editor, File menu | Command-S |
 | Undo / Redo markup | Floating Editor, Edit menu | Command-Z / Shift-Command-Z |
@@ -38,3 +41,9 @@ Markup tool shortcuts appear in toolbar tooltips and work throughout the editor.
 ## Feeling
 
 Instant and focused. The screenshot stays central; frequent tools sit in one predictable toolbar, while occasional styling controls stay one click away. The app keeps familiar Mac shortcuts, menus, save panels, and drag-and-drop behavior.
+
+## Presets and recapture
+
+Presets opens explicitly from the styling toolbar. Each preset stores only screenshot appearance values; applying it is one chronological screenshot Undo/Redo step. Saved definitions change only through explicit update, rename, and delete actions, with a separate library Undo. Naming uses a sheet after the popover closes.
+
+Recapture actions are independent and disabled until a matching successful capture in the current session. Targets are not stored on disk. Area/window selection records authoritative geometry/identity, and ScreenCaptureKit returns fresh pixels. Missing targets never fall back to another region, window, or display. Capture failure/cancellation leaves the previous editor image and edits intact.

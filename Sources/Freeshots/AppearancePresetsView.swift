@@ -86,6 +86,7 @@ struct AppearancePresetsView: View {
                     Text(controller.libraryMessage ?? "Preset changed").foregroundStyle(.secondary)
                     Spacer()
                     Button("Undo") { perform { try controller.undoLibraryChange() } }
+                        .accessibilityLabel("Undo Preset Change").help("Undo the last saved preset change")
                 }
             }
         }

@@ -41,6 +41,17 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
             }
         } onCancel: { Task { @MainActor in self.cancel() } }
     }
+    private static var reviewSelector: AreaCaptureSelector?
+    static func reviewView() -> NSView {
+        let selector = AreaCaptureSelector(displays:{[.init(uuid:"review",bounds:CGRect(x:0,y:0,width:640,height:400),scale:2,rotation:0)]})
+        reviewSelector = selector
+        let view = AreaSelectionView(frame:CGRect(x:0,y:0,width:640,height:400),origin:.zero,primaryHeight:400,selector:selector)
+        view.setReviewSelection(CGRect(x:80,y:80,width:400,height:220))
+        return view
+    }
+    func pixelSize(for desktopRect: CGRect) -> CGSize? {
+        try? AreaRasterLayout(rect:desktopRect,displays:displays()).pixelBounds.size
+    }
     func cancel() { finish(nil) }
     func confirm(rect: CGRect) {
         let participating = displays().filter { $0.bounds.intersects(rect) && !$0.bounds.intersection(rect).isEmpty }
@@ -70,7 +81,17 @@ private final class AreaSelectionView: NSView {
     private let origin: CGPoint
     private let primaryHeight: CGFloat
     private weak var selector: AreaCaptureSelector?
-    private var selection = CGRect.zero
+    private var selection = CGRect.zero {
+        didSet {
+            needsDisplay = true
+            if selection.isNull || selection.isEmpty { setAccessibilityValue("No area selected") }
+            else {
+                let rect = AreaCaptureSelector.desktopRect(from:selection.offsetBy(dx:origin.x,dy:origin.y),primaryHeight:primaryHeight)
+                setAccessibilityValue("X \(Int(rect.minX)), Y \(Int(rect.minY)), \(Int(rect.width)) by \(Int(rect.height)) points")
+            }
+            NSAccessibility.post(element:self,notification:.valueChanged)
+        }
+    }
     private var dragStart = CGPoint.zero
     private var startRect = CGRect.zero
     private enum DragKind { case create, move, resize(left: Bool, right: Bool, bottom: Bool, top: Bool) }
@@ -88,6 +109,7 @@ private final class AreaSelectionView: NSView {
             NSAccessibilityCustomAction(name: "Cancel", handler: { [weak self] in self?.selector?.cancel(); return true })
         ])
     }
+    func setReviewSelection(_ rect:CGRect) { selection = rect }
     required init?(coder: NSCoder) { nil }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     private var captureButton: CGRect { CGRect(x: max(8, selection.maxX - 96), y: max(8, selection.minY - 40), width: 96, height: 28) }
@@ -106,7 +128,9 @@ private final class AreaSelectionView: NSView {
             NSColor.white.setFill(); NSBezierPath(rect: CGRect(x:point.x-4,y:point.y-4,width:8,height:8)).fill()
         }
         drawLabel("Capture ↵", in: captureButton)
-        let value = "\(Int(selection.width)) × \(Int(selection.height)) pt · Esc to cancel"
+        let desktop = AreaCaptureSelector.desktopRect(from:selection.offsetBy(dx:origin.x,dy:origin.y),primaryHeight:primaryHeight)
+        let size = selector?.pixelSize(for:desktop) ?? .zero
+        let value = "\(Int(size.width)) × \(Int(size.height)) px · Esc to cancel"
         drawLabel(value, in: CGRect(x: selection.minX, y: min(bounds.maxY - 32, selection.maxY + 8), width: 280, height: 28))
     }
     private func drawLabel(_ text: String, in rect: CGRect) {
@@ -134,11 +158,13 @@ private final class AreaSelectionView: NSView {
             selection = CGRect(x:min(x1,x2),y:min(y1,y2),width:abs(x2-x1),height:abs(y2-y1))
         }
         selection = selection.intersection(bounds); needsDisplay = true
-        setAccessibilityValue("\(Int(selection.width)) by \(Int(selection.height)) points")
     }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { selector?.cancel(); return }
         if event.keyCode == 36 { confirm(); return }
+        if selection.isEmpty, [123,124,125,126].contains(event.keyCode) {
+            selection = CGRect(x:bounds.midX-100,y:bounds.midY-60,width:200,height:120)
+        }
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10:1
         let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step:0
         let dy: CGFloat = event.keyCode == 125 ? -step : event.keyCode == 126 ? step:0

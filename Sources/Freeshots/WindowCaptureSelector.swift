@@ -31,6 +31,13 @@ struct WindowCaptureCandidate {
             }
         } onCancel: { Task { @MainActor in self.cancel() } }
     }
+    private static var reviewSelector: WindowCaptureSelector?
+    static func reviewView() -> NSView {
+        let candidate = WindowCaptureCandidate(target:.init(windowID:42,ownerPID:42,ownerLaunchDate:.distantPast),frame:CGRect(x:80,y:80,width:400,height:220),name:"Synthetic Document")
+        let selector = WindowCaptureSelector(candidates:{[]})
+        reviewSelector = selector
+        return WindowSelectionView(frame:CGRect(x:0,y:0,width:640,height:400),origin:.zero,primaryHeight:400,candidates:[candidate],selector:selector)
+    }
     func cancel() { finish(nil) }
     func finish(_ target: WindowCaptureTarget?) {
         let continuation = continuation; self.continuation = nil
@@ -88,7 +95,13 @@ struct WindowCaptureCandidate {
         let desktop = CGPoint(x:point.x+origin.x,y:primaryHeight-point.y-origin.y)
         if let index = candidates.firstIndex(where: { $0.frame.contains(desktop) }) { selected = index }
     }
-    override func mouseDown(with event:NSEvent) { mouseMoved(with:event); confirm() }
+    override func mouseDown(with event:NSEvent) {
+        let point = convert(event.locationInWindow,from:nil)
+        let desktop = CGPoint(x:point.x+origin.x,y:primaryHeight-point.y-origin.y)
+        guard let index = candidates.firstIndex(where: { $0.frame.contains(desktop) }) else { return }
+        selected = index
+        confirm()
+    }
     override func keyDown(with event:NSEvent) {
         switch event.keyCode {
         case 53: selector?.cancel()

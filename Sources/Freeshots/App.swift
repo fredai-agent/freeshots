@@ -40,7 +40,7 @@ struct FreeshotsApp: App {
         .defaultSize(width: 420, height: 470)
         .windowResizability(.contentSize)
         .commands {
-            EditorMenuCommands(coordinator: coordinator, hasImage: menuState.hasImage, recaptureReady: menuState.recaptureReady, isCapturing: menuState.isCapturing)
+            EditorMenuCommands(coordinator: coordinator, hasImage: menuState.hasImage, recaptureReady: menuState.recaptureReady, isCapturing: menuState.isCapturing, shortcutBindings: menuState.shortcutBindings)
             CommandGroup(replacing: .appInfo) {
                 Button("About Freeshots") { delegate.showAboutFreeshots(nil) }
             }
@@ -51,7 +51,14 @@ struct FreeshotsApp: App {
 @MainActor
 @Observable
 final class CaptureCoordinator {
-    static let shared = CaptureCoordinator()
+    static let shared: CaptureCoordinator = {
+        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] == "1" {
+            let suite = UserDefaults(suiteName:"Freeshots-preview-editor-\(UUID())")!
+            suite.set(false,forKey:"rememberLastScreenshot")
+            return CaptureCoordinator(preferences:suite)
+        }
+        return CaptureCoordinator()
+    }()
     var requestedMode: CaptureMode?
     var screenshot: NSImage? { didSet { EditorMenuState.shared.hasImage = screenshot != nil } }
     var screenshotName = ScreenshotExport.defaultName
@@ -116,7 +123,7 @@ final class CaptureCoordinator {
         self.captureService = captureService; self.preferences = preferences
         self.confirmDiscardHook = confirmDiscard; self.hideEditorHook = hideEditor; self.showEditorHook = showEditor
         if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { preferences.removeObject(forKey: "lastScreenshot") }
-        hasRememberedScreenshot = LastScreenshotStore.hasImage
+        hasRememberedScreenshot = ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" && LastScreenshotStore.hasImage
         if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1",
            let data = preferences.data(forKey: "screenshotAppearance"),
            let value = try? JSONDecoder().decode(ScreenshotAppearance.self, from: data) {
@@ -127,14 +134,44 @@ final class CaptureCoordinator {
             availabilityObservers.append(NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main) { [weak self] _ in
                 Task { @MainActor in await self?.refreshRecaptureAvailability() }
             })
+            availabilityObservers.append(NotificationCenter.default.addObserver(forName:NSMenu.didBeginTrackingNotification,object:nil,queue:.main) { [weak self] _ in
+                Task { @MainActor in await self?.refreshRecaptureAvailability() }
+            })
             availabilityObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in
                 Task { @MainActor in await self?.refreshRecaptureAvailability() }
             })
         }
     }
 
+    func seedRecapturePreview(ready:Bool) {
+        guard ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] == "1",
+              let display = ScreenCaptureService.currentDisplaySnapshots().first else { return }
+        recaptureSession.recordSuccess(.area(.init(rect:display.bounds,displays:[display])))
+        recaptureSession.recordSuccess(.screen(displayUUID:display.uuid))
+        if let id = editorPanel?.windowNumber, let validID = UInt32(exactly:id),
+           let launch = NSRunningApplication.current.launchDate {
+            recaptureSession.recordSuccess(.window(.init(windowID:validID,ownerPID:ProcessInfo.processInfo.processIdentifier,ownerLaunchDate:launch)))
+        }
+        let environment = ProcessInfo.processInfo.environment
+        if let rawID = environment["FREESHOTS_PREVIEW_WINDOW_ID"], let id = UInt32(rawID),
+           let rawPID = environment["FREESHOTS_PREVIEW_WINDOW_PID"], let pid = Int32(rawPID),
+           let launch = NSRunningApplication(processIdentifier:pid)?.launchDate {
+            recaptureSession.recordSuccess(.window(.init(windowID:id,ownerPID:pid,ownerLaunchDate:launch)))
+        }
+        if let values = environment["FREESHOTS_PREVIEW_AREA"]?.split(separator:",").compactMap({ Double($0) }), values.count == 4 {
+            let rect = CGRect(x:values[0],y:values[1],width:values[2],height:values[3])
+            recaptureSession.recordSuccess(.area(.init(rect:rect,displays:ScreenCaptureService.currentDisplaySnapshots().filter { $0.bounds.intersects(rect) })))
+        }
+        recaptureAvailability = Dictionary(uniqueKeysWithValues:CaptureMode.allCases.map { ($0,ready ? .ready:.unavailable) })
+        if ready, let path = environment["FREESHOTS_PREVIEW_CAPTURE_REPORT"] {
+            let errors = Dictionary(uniqueKeysWithValues:HotkeyCenter.shared.errors.map { ($0.key.storageKey,$0.value) })
+            try? JSONEncoder().encode(errors).write(to:URL(fileURLWithPath:path+".shortcuts.json"),options:.atomic)
+            try? Data("[]".utf8).write(to:URL(fileURLWithPath:path),options:.atomic)
+        }
+    }
+
     func clearRememberedScreenshot() {
-        LastScreenshotStore.clear()
+        if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { LastScreenshotStore.clear() }
         hasRememberedScreenshot = false
     }
 
@@ -339,6 +376,7 @@ final class CaptureCoordinator {
             }
             await refreshRecaptureAvailability()
             revealEditor()
+            FeatureReviewSupport.recordCapture(result,action:action)
         } catch {
             requestedMode = previousMode
             if error is CancellationError { if wasVisible { revealEditor() }; return }
@@ -566,6 +604,7 @@ private enum LastScreenshotStore {
 private struct CaptureMenu: View {
     let delegate: AppDelegate
     @Environment(CaptureCoordinator.self) private var coordinator
+    @Environment(HotkeyCenter.self) private var hotkeys
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
@@ -588,12 +627,13 @@ private struct CaptureMenu: View {
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!coordinator.clipboardContainsImage)
         Divider()
-        Button("Capture Area") { open(.area) }
-        Button("Capture Window") { open(.window) }
-        Button("Capture Display") { open(.display) }
+        Button("Capture Area") { open(.area) }.keyboardShortcut(hotkeys.bindings[.captureArea]?.binding?.keyboardShortcut)
+        Button("Capture Window") { open(.window) }.keyboardShortcut(hotkeys.bindings[.captureWindow]?.binding?.keyboardShortcut)
+        Button("Capture Display") { open(.display) }.keyboardShortcut(hotkeys.bindings[.captureDisplay]?.binding?.keyboardShortcut)
         Divider()
         ForEach(CaptureAction.allCases.filter(\.isRecapture)) { action in
             Button(action.title) { Task { await coordinator.perform(action) } }
+                .keyboardShortcut(hotkeys.bindings[action]?.binding?.keyboardShortcut)
                 .disabled(coordinator.isCapturing || coordinator.recaptureAvailability[action.mode] != .ready)
         }
         Divider()
@@ -685,6 +725,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.showFloatingEditor()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if page == "recapture-ready" || page == "recapture-unavailable" { coordinator.seedRecapturePreview(ready:page == "recapture-ready") }
+            if page == "recapture-shortcuts" || page == "recapture-shortcut-conflict" {
+                if page == "recapture-shortcut-conflict" {
+                    HotkeyCenter.shared.set(nil,for:.recaptureWindow)
+                    HotkeyCenter.shared.set(ShortcutBinding.defaults[.captureArea],for:.recaptureArea)
+                }
+                FeatureReviewSupport.showSettings()
+            }
+            if page == "area-selection" { FeatureReviewSupport.show(AreaCaptureSelector.reviewView(),title:"Area Selection",size:NSSize(width:640,height:400)) }
+            if page == "window-selection" { FeatureReviewSupport.show(WindowCaptureSelector.reviewView(),title:"Window Selection",size:NSSize(width:640,height:400)) }
             if page == "presets-save" || page == "presets-name-error" { coordinator.requestPresetName(.save) }
             else if page == "presets-rename", let id = coordinator.presets.sourcePreset?.id { coordinator.requestPresetName(.rename(id)) }
             else if page.hasPrefix("presets") {
@@ -694,7 +744,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if let snapshotPath = ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_SNAPSHOT"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            let snapshotDelay = Double(ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_SNAPSHOT_DELAY"] ?? "1.5") ?? 1.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + min(30,max(1.5,snapshotDelay))) {
                 CaptureCoordinator.shared.writePreviewSnapshot(to: URL(fileURLWithPath: snapshotPath))
                 for (index, window) in NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).enumerated() {
                     if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {

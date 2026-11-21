@@ -27,10 +27,33 @@ extension ScreenCaptureService {
     }
     func captureWindow(_ target:WindowCaptureTarget, includeWindowShadow:Bool) async throws -> NSImage {
         guard let window = try await matchingWindow(target) else { throw Failure.targetUnavailable }
-        let configuration = SCScreenshotConfiguration()
-        configuration.showsCursor = false; configuration.ignoreShadows = !includeWindowShadow
+        let configuration = Self.windowConfiguration(includeWindowShadow:includeWindowShadow)
         let result = try await SCScreenshotManager.captureScreenshot(contentFilter:SCContentFilter(desktopIndependentWindow:window),configuration:configuration)
         guard let image = result.sdrImage, try await matchingWindow(target) != nil else { throw Failure.targetUnavailable }
         return NSImage(cgImage:image,size:NSSize(width:image.width,height:image.height))
     }
+    func captureScreen(displayUUID uuid:String) async throws -> NSImage {
+        guard let snapshot = currentDisplaySnapshots().first(where: { $0.uuid == uuid }) else { throw Failure.targetUnavailable }
+        let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
+        guard let display = content.displays.first(where: { Self.displayUUID($0.displayID) == uuid }) else { throw Failure.targetUnavailable }
+        let configuration = Self.screenConfiguration(for:snapshot)
+        let result = try await SCScreenshotManager.captureScreenshot(contentFilter:SCContentFilter(display:display,excludingWindows:[]),configuration:configuration)
+        guard let image = result.sdrImage, currentDisplaySnapshots().contains(where: { $0.uuid == uuid }) else { throw Failure.targetUnavailable }
+        return NSImage(cgImage:image,size:NSSize(width:image.width,height:image.height))
+    }
+
+    static func screenConfiguration(for snapshot:DisplayCaptureSnapshot) -> SCScreenshotConfiguration {
+        let configuration = SCScreenshotConfiguration()
+        configuration.showsCursor = false
+        configuration.width = Int((snapshot.bounds.width*snapshot.scale).rounded())
+        configuration.height = Int((snapshot.bounds.height*snapshot.scale).rounded())
+        return configuration
+    }
+    static func windowConfiguration(includeWindowShadow:Bool) -> SCScreenshotConfiguration {
+        let configuration = SCScreenshotConfiguration()
+        configuration.showsCursor = false
+        configuration.ignoreShadows = !includeWindowShadow
+        return configuration
+    }
+
 }

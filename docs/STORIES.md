@@ -484,7 +484,7 @@ Status: updated — the About window uses an animated, pointer-reactive gradient
 
 ## M3 — Appearance presets and session recapture
 
-Approved design: [Saved appearance presets and recapture](superpowers/specs/2026-11-21-presets-and-recapture-design.md). These stories are planned, not implemented. The user accepted the preset surfaces, defaults, and three independent session-only recapture commands. Implementation plans are linked from the design.
+Approved design: [Saved appearance presets and recapture](superpowers/specs/2026-11-21-presets-and-recapture-design.md). These stories are implemented; verification evidence and remaining release checks are recorded in [the implementation report](verification/2026-11-21-presets-and-recapture.md). The user accepted the preset surfaces, defaults, and three independent session-only recapture commands. Implementation plans are linked from the design.
 
 ### S-022 Save an appearance preset
 
@@ -509,7 +509,7 @@ UX:
 - Words: “Appearance Presets”, “No saved presets”, “Save Appearance Preset…”, “Name”, “Save”, “Cancel”.
 - Access: keyboard and VoiceOver reach every action; the sheet focuses its sole field and announces validation errors.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-023 Apply an appearance preset
 
@@ -534,7 +534,7 @@ UX:
 - Words: “Appearance Presets”, “Custom”, “Unable to load saved presets.”
 - Access: checkmark and VoiceOver selected state accompany color; previews are decorative; focus returns to Presets after choosing.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-024 Update a saved appearance preset
 
@@ -556,7 +556,7 @@ UX:
 - Words: “Update Preset”, “Preset updated”, “Undo”, “Unable to save presets. Try again.”
 - Access: Update is keyboard reachable and names the source preset for VoiceOver; library Undo is distinct from screenshot Command-Z.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-025 Rename an appearance preset
 
@@ -578,7 +578,7 @@ UX:
 - Words: “Rename Preset…”, “Name”, “Rename”, “Cancel”, “Preset renamed”, “Undo”.
 - Access: name field receives focus; VoiceOver announces field errors and the updated row name.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-026 Delete an appearance preset
 
@@ -602,7 +602,7 @@ UX:
 - Words: “Delete Preset”, “Preset deleted”, “Undo”.
 - Access: keyboard and VoiceOver can delete and undo; focus moves to the next row or Save Appearance Preset… when the list empties.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-027 Recapture the last area
 
@@ -629,7 +629,7 @@ UX:
 - Words: “Recapture Area”, “The previous area is unavailable. Use Capture Area to select it again.”
 - Access: menu state and errors are announced by VoiceOver; original selection retains keyboard and accessible bounds controls.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-028 Recapture the last window
 
@@ -654,7 +654,7 @@ UX:
 - Words: “Recapture Window”, “The previous window is unavailable. Use Capture Window to select a window.”
 - Access: matching labels in menus and Settings; disabled state and failures exposed to VoiceOver; window selection has a keyboard path.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-029 Recapture the last screen
 
@@ -678,7 +678,7 @@ UX:
 - Words: “Recapture Screen”, “The previous screen is unavailable. Reconnect it or use Capture Display.”
 - Access: the requested Recapture Screen name is used consistently for this action in menus, Settings, and VoiceOver.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ### S-030 Assign independent recapture shortcuts
 
@@ -704,7 +704,7 @@ UX:
 - Words: “Recapture Area”, “Recapture Window”, “Recapture Screen”, “Restore Defaults”; reuse existing shortcut error wording.
 - Access: labels match menu actions; recorders work by keyboard and announce current keys, recording state, and conflicts.
 
-Status: todo
+Status: implemented — automated checks and local synthetic UI checks pass; remaining manual and hardware checks are listed in the implementation report.
 
 ## Later
 

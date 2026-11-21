@@ -1,7 +1,7 @@
 # Saved appearance presets and recapture
 
 Date: 2026-11-21
-Status: Approved by the user. Implementation plans are prepared separately; product implementation has not started.
+Status: Approved by the user; implementation is on codex/presets-recapture. See [verification and remaining release checks](../../verification/2026-11-21-presets-and-recapture.md).
 
 ## Intent and decisions
 
