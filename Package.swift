@@ -14,5 +14,6 @@ let package = Package(
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "FreeshotsCoreTests", dependencies: ["FreeshotsCore", "FreeshotsRendering"]),
+        .testTarget(name: "FreeshotsAppTests", dependencies: ["Freeshots"]),
     ]
 )
