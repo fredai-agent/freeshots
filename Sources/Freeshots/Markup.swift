@@ -29,12 +29,65 @@ final class MarkupDocument {
     var activeColorHex = "E53935"
     var activeArrowStyle: ArrowStyle = .solid
     var selectedID: UUID?
-    @ObservationIgnored private var undoStack: [MarkupHistoryState] = []
-    @ObservationIgnored private var redoStack: [MarkupHistoryState] = []
+    private var history = ScreenshotEditHistory()
+    private(set) var appearance = ScreenshotAppearance.defaults
+    private(set) var sourcePresetID: UUID?
+    private(set) var appearanceRevision: UInt64 = 0
+    private(set) var editorGeneration = UUID()
+    @ObservationIgnored var onWorkingAppearanceChange: ((ScreenshotAppearance, UUID?) -> Void)?
+    @ObservationIgnored private var appearanceGestureStart: ScreenshotEditState?
+
+    private var snapshot: ScreenshotEditState {
+        .init(annotations: annotations, cropRect: cropRect, appearance: appearance, sourcePresetID: sourcePresetID)
+    }
+
+    func restoreWorkingAppearance(_ value: ScreenshotAppearance, sourcePresetID: UUID?) {
+        appearance = value
+        self.sourcePresetID = sourcePresetID
+    }
+
+    func setAppearance(_ value: ScreenshotAppearance, sourcePresetID: UUID?) {
+        guard value != appearance || sourcePresetID != self.sourcePresetID else { return }
+        if appearanceGestureStart == nil { history.record(snapshot) }
+        appearance = value
+        self.sourcePresetID = sourcePresetID
+        appearanceRevision &+= 1
+        onWorkingAppearanceChange?(appearance, sourcePresetID)
+    }
+
+    func setSourcePresetWithoutHistory(_ id: UUID?) {
+        guard sourcePresetID != id else { return }
+        sourcePresetID = id
+        appearanceRevision &+= 1
+        onWorkingAppearanceChange?(appearance, id)
+    }
+
+    func beginAppearanceChange() {
+        if appearanceGestureStart == nil { appearanceGestureStart = snapshot }
+    }
+
+    func endAppearanceChange() {
+        guard let start = appearanceGestureStart else { return }
+        appearanceGestureStart = nil
+        if start != snapshot { history.record(start) }
+    }
+
+    private func restore(_ state: ScreenshotEditState) {
+        let changed = appearance != state.appearance || sourcePresetID != state.sourcePresetID
+        annotations = state.annotations
+        cropRect = state.cropRect
+        appearance = state.appearance
+        sourcePresetID = state.sourcePresetID
+        selectedID = nil
+        if changed {
+            appearanceRevision &+= 1
+            onWorkingAppearanceChange?(appearance, sourcePresetID)
+        }
+    }
 
     var selectedMark: ScreenshotMark? { annotations.first { $0.id == selectedID } }
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    var canUndo: Bool { history.canUndo || appearanceGestureStart != nil }
+    var canRedo: Bool { history.canRedo }
 
     func reset() {
         annotations.removeAll()
@@ -43,13 +96,14 @@ final class MarkupDocument {
         isCropping = false
         selectedID = nil
         activeTool = .select
-        undoStack.removeAll()
-        redoStack.removeAll()
+        history.reset()
+        appearanceGestureStart = nil
+        editorGeneration = UUID()
     }
 
     func beginUndoGroup() {
-        undoStack.append(MarkupHistoryState(annotations: annotations, cropRect: cropRect))
-        redoStack.removeAll()
+        endAppearanceChange()
+        history.record(snapshot)
     }
 
     func beginCrop() { isCropping = true; cropDraft = CGRect(x: 0, y: 0, width: 1, height: 1) }
@@ -94,25 +148,14 @@ final class MarkupDocument {
     }
 
     func undo() {
-        guard let previous = undoStack.popLast() else { return }
-        redoStack.append(MarkupHistoryState(annotations: annotations, cropRect: cropRect))
-        annotations = previous.annotations
-        cropRect = previous.cropRect
-        selectedID = nil
+        endAppearanceChange()
+        if let previous = history.undo(current: snapshot) { restore(previous) }
     }
 
     func redo() {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(MarkupHistoryState(annotations: annotations, cropRect: cropRect))
-        annotations = next.annotations
-        cropRect = next.cropRect
-        selectedID = nil
+        endAppearanceChange()
+        if let next = history.redo(current: snapshot) { restore(next) }
     }
-}
-
-private struct MarkupHistoryState {
-    let annotations: [ScreenshotMark]
-    let cropRect: CGRect
 }
 
 struct MarkupCanvas: View {

@@ -57,14 +57,15 @@ final class CaptureCoordinator {
     var screenRecordingPermissionMissing = false
     var statusMessage: String?
     private(set) var isRecognizingText = false
-    var appearance = ScreenshotAppearance.defaults {
-        didSet {
-            if ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" { persistAppearance() }
-        }
+    var appearance: ScreenshotAppearance {
+        get { markup.appearance }
+        set { markup.setAppearance(newValue, sourcePresetID: markup.sourcePresetID) }
     }
-    private func persistAppearance() {
-        if let data = try? JSONEncoder().encode(appearance) {
+    private func persistAppearance(_ value: ScreenshotAppearance, sourceID: UUID?) {
+        guard ProcessInfo.processInfo.environment["FREESHOTS_PREVIEW_EDITOR"] != "1" else { return }
+        if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: "screenshotAppearance")
+            UserDefaults.standard.set(sourceID?.uuidString, forKey: "screenshotAppearanceSourcePresetID")
         }
     }
 
@@ -82,7 +83,10 @@ final class CaptureCoordinator {
         UserDefaults.standard.removeObject(forKey: "lastScreenshot")
         hasRememberedScreenshot = LastScreenshotStore.hasImage
         if let data = UserDefaults.standard.data(forKey: "screenshotAppearance"),
-           let value = try? JSONDecoder().decode(ScreenshotAppearance.self, from: data) { appearance = value }
+           let value = try? JSONDecoder().decode(ScreenshotAppearance.self, from: data) {
+            markup.restoreWorkingAppearance(value, sourcePresetID: UserDefaults.standard.string(forKey: "screenshotAppearanceSourcePresetID").flatMap(UUID.init(uuidString:)))
+        }
+        markup.onWorkingAppearanceChange = { [weak self] value, source in self?.persistAppearance(value, sourceID: source) }
     }
 
     func clearRememberedScreenshot() {

@@ -244,7 +244,7 @@ private struct EditorToolbar: View {
                     FineTunePopover(coordinator: coordinator)
                 }
             toolButton("arrow.counterclockwise", title: "Reset Appearance", help: "Reset screenshot appearance") {
-                coordinator.appearance = ScreenshotAppearance(
+                coordinator.markup.setAppearance(ScreenshotAppearance(
                     backdrop: .transparent,
                     padding: 0,
                     cornerRadius: 0,
@@ -254,7 +254,7 @@ private struct EditorToolbar: View {
                     shadowOpacity: 0,
                     frame: .none,
                     aspectRatio: .original
-                )
+                ), sourcePresetID: nil)
             }
 
             Spacer(minLength: 8)
@@ -424,7 +424,10 @@ private struct FineTunePopover: View {
                 Text("\(Int(value.wrappedValue * multiplier))\(suffix)")
                     .kitType(.meta).monospacedDigit().foregroundStyle(Ink.muted)
             }
-            Slider(value: value, in: range, step: step)
+            Slider(value: value, in: range, step: step) { editing in
+                if editing { coordinator.markup.beginAppearanceChange() }
+                else { coordinator.markup.endAppearanceChange() }
+            }
                 .accessibilityLabel(title)
         }
     }
