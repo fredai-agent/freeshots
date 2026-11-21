@@ -1,121 +1,73 @@
-import FreeshotsCore
 import AppKit
+import ScreenCaptureKit
+import FreeshotsCore
 
 @MainActor
-final class ScreenCaptureService {
+final class ScreenCaptureService: ScreenCapturing {
     static let shared = ScreenCaptureService()
     private init() {}
 
-    func capture(
-        _ mode: CaptureMode,
-        includeWindowShadow: Bool,
-        targetScreen: NSScreen? = nil,
-        delaySeconds: Int = 0,
-        onInteractiveSelection: (@MainActor () async -> Bool)? = nil
-    ) async throws -> NSImage? {
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            throw Failure.permissionDenied
+    func availability(of target: CaptureTarget) async throws -> RecaptureAvailability {
+        switch target {
+        case .area(let area): return area.isAvailable(in:currentDisplaySnapshots()) ? .ready:.unavailable
+        case .screen(let uuid): return currentDisplaySnapshots().contains { $0.uuid == uuid } ? .ready:.unavailable
+        case .window(let window): return try await matchingWindow(window) == nil ? .unavailable:.ready
         }
+    }
 
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Freeshots-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        var arguments: [String]
-        switch mode {
-        case .area:
-            arguments = ["-i", "-s", "-x"]
-        case .window:
-            arguments = ["-i", "-w", "-x"]
-            if !includeWindowShadow { arguments.append("-o") }
-        case .display:
-            let pointer = NSEvent.mouseLocation
-            let displayIndex = targetScreen.flatMap { NSScreen.screens.firstIndex(of: $0) }
-                ?? NSScreen.screens.firstIndex { $0.frame.contains(pointer) }
-                ?? 0
-            arguments = ["-x", "-D", "\(displayIndex + 1)"]
-        }
-        if delaySeconds > 0 {
-            arguments.append(contentsOf: ["-T", "\(delaySeconds)"])
-        }
-        arguments.append(url.path)
-        process.arguments = arguments
-
-        var selectionWasCancelled = false
-        var countdownTask: Task<Void, Never>?
-        let selectionWatcher: InteractiveSelectionWatcher? = delaySeconds > 0 && onInteractiveSelection != nil
-            ? InteractiveSelectionWatcher()
-            : nil
-        selectionWatcher?.start {
-            countdownTask = Task { @MainActor in
-                guard let onInteractiveSelection else { return }
-                if !(await onInteractiveSelection()) {
-                    selectionWasCancelled = true
-                    if process.isRunning { process.terminate() }
-                }
+    func capture(_ request: CaptureRequest) async throws -> CaptureResult? {
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { throw Failure.permissionDenied }
+        let target: CaptureTarget
+        switch request.source {
+        case .target(let value): target = value
+        case .selection(let mode, let screenUUID):
+            switch mode {
+            case .area:
+                guard let selected = await AreaCaptureSelector(displays:Self.currentDisplaySnapshots).select() else { return nil }
+                target = .area(selected)
+            case .window:
+                guard let selected = try await WindowCaptureSelector(candidates:Self.windowCandidates).select() else { return nil }
+                target = .window(selected)
+            case .display:
+                guard let uuid = screenUUID, currentDisplaySnapshots().contains(where: { $0.uuid == uuid }) else { throw Failure.targetUnavailable }
+                target = .screen(displayUUID:uuid)
             }
         }
-        defer {
-            selectionWatcher?.stop()
-            countdownTask?.cancel()
+        if request.delaySeconds > 0 {
+            let location = NSEvent.mouseLocation
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(location) }) ?? NSScreen.main,
+                  await CaptureCountdownOverlay.shared.run(on:screen,seconds:request.delaySeconds) else { return nil }
         }
-
-        let status = try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { process in
-                continuation.resume(returning: process.terminationStatus)
+        try Task.checkCancellation()
+        // Give closed selector/countdown windows time to leave the compositor.
+        try await Task.sleep(for:.milliseconds(80))
+        guard try await availability(of:target) == .ready else { throw Failure.targetUnavailable }
+        let image: NSImage
+        var name = ScreenshotExport.defaultName
+        switch target {
+        case .area(let area): image = try await captureArea(area)
+        case .window(let window):
+            image = try await captureWindow(window,includeWindowShadow:request.includeWindowShadow)
+            if let match = try await matchingWindow(window) {
+                let title = match.title?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+                name = title.isEmpty ? (match.owningApplication?.applicationName ?? name):title
             }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: error)
-            }
+        case .screen(let uuid):
+            guard let display = currentDisplaySnapshots().first(where: { $0.uuid == uuid }) else { throw Failure.targetUnavailable }
+            image = try await captureArea(.init(rect:display.bounds,displays:[display]))
         }
-        if selectionWasCancelled { return nil }
-        guard status == 0 else { throw Failure.commandFailed }
-        return NSImage(contentsOf: url)
+        try Task.checkCancellation()
+        return CaptureResult(image:image,name:name,target:target)
     }
 
-    enum Failure: Error {
-        case permissionDenied
-        case commandFailed
-        case targetUnavailable
+    // Compatibility for the coordinator until the common action dispatcher is wired.
+    func capture(_ mode:CaptureMode, includeWindowShadow:Bool, targetScreen:NSScreen? = nil,
+                 delaySeconds:Int = 0, onInteractiveSelection:(@MainActor () async -> Bool)? = nil) async throws -> NSImage? {
+        let screen = targetScreen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        let result = try await capture(CaptureRequest(source:.selection(mode,displayUUID:id.map(Self.displayUUID)),
+            includeWindowShadow:includeWindowShadow,delaySeconds:mode == .display ? 0:delaySeconds))
+        return result?.image
     }
-}
-
-@MainActor
-private final class InteractiveSelectionWatcher {
-    private var timer: Timer?
-    private var lastMouseUpCount: UInt32 = 0
-    private var handler: (@MainActor () -> Void)?
-
-    func start(handler: @escaping @MainActor () -> Void) {
-        self.handler = handler
-        lastMouseUpCount = CGEventSource.counterForEventType(
-            .combinedSessionState,
-            eventType: .leftMouseUp
-        )
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollMouseUp() }
-        }
-    }
-
-    func stop() {
-        timer?.invalidate()
-        timer = nil
-        handler = nil
-    }
-
-    private func pollMouseUp() {
-        let mouseUpCount = CGEventSource.counterForEventType(
-            .combinedSessionState,
-            eventType: .leftMouseUp
-        )
-        guard mouseUpCount != lastMouseUpCount else { return }
-        lastMouseUpCount = mouseUpCount
-        guard let handler else { return }
-        stop()
-        handler()
-    }
+    enum Failure: Error { case permissionDenied, commandFailed, targetUnavailable }
 }
