@@ -8,6 +8,9 @@
 | Capture Window | Select one visible app window for a screenshot | window grab |
 | Include Window Shadow | Add the system shadow to a window capture | window shadow |
 | Capture Display | Capture one selected display | full screen grab |
+| Recapture Area | Take a fresh screenshot of the last successfully captured area in this app session | select another area, reopen last screenshot |
+| Recapture Window | Take a fresh screenshot of the same window last captured in this app session | capture the frontmost window |
+| Recapture Screen | Take a fresh screenshot of the same display last captured in this app session | capture the display under the pointer |
 | Timed Capture | Capture after a visible five-second countdown | delayed capture |
 | Open Image | Open a local image in the Floating Editor | import screenshot |
 | Open from Clipboard | Open a copied image in the Floating Editor | paste image |
@@ -25,6 +28,14 @@
 | Save | Write the current screenshot as a local PNG file | export |
 | Drag to Save | Create a local PNG by dragging the handle in the editor toolbar to a destination | drag out |
 | Appearance | Controls for the screenshot backdrop, frame, ratio, and styling | inspector |
+| Appearance Preset | A named, locally saved combination of screenshot appearance values | background color, screenshot template |
+| Presets | The editor control that opens Appearance Presets | Background |
+| Save Appearance Preset | Save the current screenshot appearance under a new name | save screenshot |
+| Update Preset | Replace a source preset's saved appearance with the current appearance | apply preset |
+| Rename Preset | Change only an appearance preset's name | update preset |
+| Delete Preset | Remove an appearance preset without changing the screenshot | reset appearance |
+| Custom | A working appearance without an unchanged active preset | unsaved screenshot |
+| Not Set | A capture or recapture action without an assigned global shortcut | unavailable target |
 | Interface Appearance | Light or dark presentation of Freeshots windows, or the macOS appearance when set to System | screenshot appearance |
 | Markup Color | Color used by new editable marks | ink |
 | Remember Last Screenshot | Keep the latest capture locally for reopening | history |

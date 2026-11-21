@@ -482,6 +482,230 @@ UX:
 
 Status: updated — the About window uses an animated, pointer-reactive gradient, shows the app name, version, and badge, and honors Reduce Motion. No source or license credit is displayed.
 
+## M3 — Appearance presets and session recapture
+
+Design draft: [Saved appearance presets and recapture](superpowers/specs/2026-11-21-presets-and-recapture-design.md). These stories are planned, not implemented. Preset surfaces and defaults remain proposals; independent recapture commands and session-only targets are confirmed.
+
+### S-022 Save an appearance preset
+
+As the user, I save my current screenshot appearance under a name so I can use it again.
+
+Screens: 15-appearance-presets-empty.png, 16-save-appearance-preset.png, 17-preset-name-error.png
+
+Depends: S-009
+
+Acceptance:
+- [snap] The styling toolbar includes Presets; its empty popover shows No saved presets and Save Appearance Preset… without a permanent inspector.
+- [manual] Save Appearance Preset… closes the popover and opens a naming sheet on the Floating Editor; Return saves and Escape cancels without changing the screenshot.
+- [unit] A preset contains all ScreenshotAppearance values and excludes image pixels, crop, marks, markup settings, filename, capture targets, and interface appearance.
+- [unit] Names are trimmed, 1–60 characters long, and unique without case distinctions; invalid names do not create or replace a preset.
+- [unit] Versioned preset data round-trips locally; existing screenshotAppearance values survive migration unchanged.
+- [manual] Presets survive relaunch independently of Remember Last Screenshot; failed writes retain the name for retry and leave the committed library intact.
+
+UX:
+- Flow: style screenshot -> Presets -> Save Appearance Preset… -> name -> Save; Escape cancels and returns focus to Presets.
+- Surface: popover for choices tied to one control; sheet for the short naming task, opened after dismissing the popover.
+- States: empty guidance; disabled saving without an image; inline invalid/duplicate-name and storage errors; saved preset becomes active.
+- Words: “Appearance Presets”, “No saved presets”, “Save Appearance Preset…”, “Name”, “Save”, “Cancel”.
+- Access: keyboard and VoiceOver reach every action; the sheet focuses its sole field and announces validation errors.
+
+Status: todo
+
+### S-023 Apply an appearance preset
+
+As the user, I choose a saved preset to apply its complete appearance to the current screenshot.
+
+Screens: 18-appearance-presets.png, 19-appearance-preset-applied.png
+
+Depends: S-022
+
+Acceptance:
+- [manual] Choosing a preset applies it immediately and closes the popover without changing screenshot pixels, crop, marks, or the active markup tool.
+- [unit] Applying a preset does not mutate its saved definition; appearance changes persist through the existing working-appearance preference for later captures and opened images.
+- [unit] A later manual appearance change shows Custom while retaining the source preset for explicit updates; matching that source again restores its active state. Reset Appearance clears the source.
+- [unit] Preset application is one chronological editor Undo/Redo step; interleaved markup, crop, and styling changes restore the correct image state and working appearance. Slider drags coalesce into one step.
+- [snap] Preset rows show generic appearance previews, names, and active checkmarks; they never store or display screenshot-derived thumbnails.
+- [manual] The list supports keyboard selection, full-name tooltips, native scrolling, and the Format > Appearance Presets entry point.
+
+UX:
+- Flow: Presets or Format > Appearance Presets -> choose a saved row -> screenshot updates; Command-Z restores the preceding editor state.
+- Surface: anchored popover for a few related choices; canvas remains the result preview.
+- States: active preset, Custom, unavailable stored library, and disabled application without an image.
+- Words: “Appearance Presets”, “Custom”, “Unable to load saved presets.”
+- Access: checkmark and VoiceOver selected state accompany color; previews are decorative; focus returns to Presets after choosing.
+
+Status: todo
+
+### S-024 Update a saved appearance preset
+
+As the user, I explicitly replace my source preset's saved appearance with my current styling.
+
+Screens: 20-update-appearance-preset.png
+
+Depends: S-023
+
+Acceptance:
+- [manual] Update Preset is available from the source row and context menu only when current appearance differs from an existing source preset.
+- [unit] Updating changes only the source preset's appearance, keeps its UUID, name, and order, and makes it active again.
+- [manual] A successful update offers inline library Undo; a write failure preserves the saved definition and offers retry.
+
+UX:
+- Flow: apply preset -> adjust styling -> Presets -> Update Preset -> row becomes active; inline Undo restores the saved definition.
+- Surface: action in the source row and its context menu; no confirmation modal.
+- States: no source, unchanged source, modified source, update failure, and update with Undo.
+- Words: “Update Preset”, “Preset updated”, “Undo”, “Unable to save presets. Try again.”
+- Access: Update is keyboard reachable and names the source preset for VoiceOver; library Undo is distinct from screenshot Command-Z.
+
+Status: todo
+
+### S-025 Rename an appearance preset
+
+As the user, I rename a saved preset without changing its appearance.
+
+Screens: 21-rename-appearance-preset.png
+
+Depends: S-022
+
+Acceptance:
+- [manual] Rename Preset… opens a sheet with the existing name selected; Return renames and Escape cancels.
+- [unit] Rename uses the same validation as save, permits changing only capitalization, and preserves UUID, appearance, source association, and list order.
+- [manual] A successful rename offers inline library Undo; failed persistence leaves the previous name intact and retains the typed name for retry.
+
+UX:
+- Flow: Presets -> select row -> Rename Preset… -> dismiss popover -> edit name in sheet -> Rename or Escape; return focus to Presets.
+- Surface: row/context-menu action plus one naming sheet, with no nested modal.
+- States: prefilled name, validation error, write error, renamed row with Undo.
+- Words: “Rename Preset…”, “Name”, “Rename”, “Cancel”, “Preset renamed”, “Undo”.
+- Access: name field receives focus; VoiceOver announces field errors and the updated row name.
+
+Status: todo
+
+### S-026 Delete an appearance preset
+
+As the user, I remove a saved preset while keeping the current screenshot unchanged.
+
+Screens: 22-delete-appearance-preset.png
+
+Depends: S-022
+
+Acceptance:
+- [unit] Delete removes only the saved definition; deleting the source clears its association and shows Custom without changing the working appearance or screenshot.
+- [manual] Delete Preset is available by row action/context menu and acts without confirmation, offering inline Undo for the latest library change until another library change or quit.
+- [unit] Undo restores the definition and original order; library changes and their Undo persist transactionally and do not enter screenshot Command-Z history.
+- [unit] Undo restores a deleted source association only while working appearance, source state, and editor-image generation are unchanged; otherwise it restores only the definition and order.
+- [manual] Failure preserves the saved library and shows an inline retry message; deleting the last preset returns to the empty state.
+
+UX:
+- Flow: Presets -> Delete Preset -> row disappears -> inline Undo restores it.
+- Surface: row/context-menu action with inline feedback because the deletion is undoable.
+- States: saved rows, deletion with Undo, empty library, and persistence error.
+- Words: “Delete Preset”, “Preset deleted”, “Undo”.
+- Access: keyboard and VoiceOver can delete and undo; focus moves to the next row or Save Appearance Preset… when the list empties.
+
+Status: todo
+
+### S-027 Recapture the last area
+
+As the user, I take a fresh screenshot of my last successful area selection without selecting it again.
+
+Screens: 23-recapture-menu-empty.png, 24-recapture-menu-ready.png, 25-area-selection-metadata.png, 26-recapture-unavailable.png
+
+Depends: S-003, S-018
+
+Acceptance:
+- [manual] Recapture Area appears in the menu bar and application File menu, disabled until a successful ordinary or timed area capture in this session; it remains available after window or screen capture.
+- [unit] Only successful area capture establishes or replaces the in-memory area target. Canceled/failed capture, opening an image, and reopening a remembered screenshot do not change it; relaunch clears it.
+- [manual] The original area selector records the confirmed rectangle and participating displays while retaining drag/edge adjustment, dimensions, keyboard controls, Return confirmation, and Escape cancellation from S-003.
+- [manual] Recapture obtains fresh pixels of exactly the stored rectangle, regardless of pointer position or the previous screenshot crop; verify secondary and mixed-resolution displays and spanning regions.
+- [unit] Initial and repeated spanning-area capture share the documented largest-participating-scale raster contract, outward pixel-grid rounding, and transparent display gaps.
+- [unit] Display identity, geometry, scale, or rotation mismatches make the target unavailable without clamping, relocating it, or replacing another target.
+- [manual] Recapture uses current appearance, fresh naming, full crop bounds, empty marks/history, and Solid Arrow. Unsaved-edit cancellation, permission failure, and capture failure preserve the previous editor; successful recapture follows Remember Last Screenshot.
+- [manual] Freeshots selection/countdown/editor surfaces are absent from the result; repeated activation during capture does not start another operation.
+
+UX:
+- Flow: successful Capture Area -> Recapture Area command/shortcut -> existing discard prompt if necessary -> fresh screenshot in Floating Editor.
+- Surface: direct menu command with no additional selection or confirmation on an untouched image.
+- States: disabled at launch, ready, capture in progress, invalid display configuration, and capture/permission error.
+- Words: “Recapture Area”, “The previous area is unavailable. Use Capture Area to select it again.”
+- Access: menu state and errors are announced by VoiceOver; original selection retains keyboard and accessible bounds controls.
+
+Status: todo
+
+### S-028 Recapture the last window
+
+As the user, I take a fresh screenshot of the same window after its content, size, or position changes.
+
+Screens: 24-recapture-menu-ready.png, 26-recapture-unavailable.png, 27-window-selection-metadata.png
+
+Depends: S-003, S-027
+
+Acceptance:
+- [unit] Successful ordinary/timed window capture records the actual window ID and owning process launch identity; failed/canceled selection does not replace any target. Targets for area and screen remain independent.
+- [manual] Window selection highlights the target, offers pointer and keyboard confirmation, and cancels with Escape without adding Accessibility or Input Monitoring permission.
+- [manual] Recapture Window follows the original window's current position and size, captures its content when overlapped, and uses the current Include Window Shadow preference.
+- [unit] A closed, minimized, off-Space, or identity-mismatched window is unavailable; a same-title replacement never becomes the target automatically. Temporary unavailability retains the record.
+- [manual] The command is present but disabled until an available target exists in this session and never raises/unminimizes windows or switches Spaces.
+- [manual] Fresh-editor, unsaved-edit, permission, error, overlay-exclusion, and duplicate-activation behavior matches S-027; unrelated target records remain unchanged.
+
+UX:
+- Flow: successful Capture Window -> Recapture Window command/shortcut -> fresh screenshot of the same window in Floating Editor.
+- Surface: direct menu command; ordinary window selection remains a lightweight overlay with authoritative target identity.
+- States: no target, ready, temporarily unavailable, permanently closed target, and capture failure.
+- Words: “Recapture Window”, “The previous window is unavailable. Use Capture Window to select a window.”
+- Access: matching labels in menus and Settings; disabled state and failures exposed to VoiceOver; window selection has a keyboard path.
+
+Status: todo
+
+### S-029 Recapture the last screen
+
+As the user, I take a fresh screenshot of the same display without moving my pointer back to it.
+
+Screens: 24-recapture-menu-ready.png, 26-recapture-unavailable.png
+
+Depends: S-003, S-027
+
+Acceptance:
+- [unit] Successful ordinary/timed display capture records stable identity for the actual captured display; screen-list reordering and pointer movement do not change that identity.
+- [manual] Recapture Screen captures that display's current full bounds at its current native pixel dimensions, including after a resolution change.
+- [unit] Disconnecting the display makes recapture unavailable; reconnecting the same display can restore it within the session. There is no fallback to another display.
+- [manual] The command is present but disabled before a successful matching capture since launch; area and window captures do not replace or clear the screen target.
+- [manual] Fresh-editor, unsaved-edit, permission, error, overlay-exclusion, and duplicate-activation behavior matches S-027; relaunch clears all three targets.
+
+UX:
+- Flow: successful Capture Display -> Recapture Screen command/shortcut -> fresh screenshot of that display in Floating Editor.
+- Surface: direct menu command, independent of pointer location.
+- States: no target, ready, disconnected target, reconnected target, and capture failure.
+- Words: “Recapture Screen”, “The previous screen is unavailable. Reconnect it or use Capture Display.”
+- Access: the requested Recapture Screen name is used consistently for this action in menus, Settings, and VoiceOver.
+
+Status: todo
+
+### S-030 Assign independent recapture shortcuts
+
+As the user, I configure a separate global shortcut for each recapture action.
+
+Screens: 28-recapture-shortcut-settings.png, 29-recapture-shortcut-conflict.png
+
+Depends: S-002, S-027, S-028, S-029
+
+Acceptance:
+- [snap] Keyboard Shortcuts settings show three recapture rows alongside the original capture rows; defaults are Control-Option-Command-4, -5, and -6 respectively.
+- [unit] Existing capture shortcut storage keys, identifiers, and saved bindings migrate unchanged; defaults are supplied for new recapture actions only.
+- [unit] A conflicting or unregistrable new default becomes a persistent unassigned state shown as Not Set; existing assignments take precedence and remain unchanged.
+- [unit] Assignments detect conflicts across all six actions and system registration failures, preserve the previous working binding, and persist after relaunch.
+- [manual] Each enabled global shortcut works from another app and triggers one capture even while the editor is active. Every invocation revalidates availability: a recovered target can be captured, a target that remains unavailable is a quiet no-op, and a newly detected loss shows the design's status message.
+- [manual] Menu items display current assignments; Restore Defaults restores all six actions and reports registration conflicts inline.
+- [unit] Restore Defaults commits all six saved bindings only on full success; failure leaves the saved set unchanged and attempts restoration of every prior live registration, reporting any registration or rollback refusal inline.
+
+UX:
+- Flow: Settings -> Keyboard Shortcuts -> record a recapture shortcut -> use it globally; Escape cancels recording.
+- Surface: existing native Settings tab and recorder controls; no new preferences window.
+- States: assigned, recording, conflict, registration failure, and unavailable target at execution.
+- Words: “Recapture Area”, “Recapture Window”, “Recapture Screen”, “Restore Defaults”; reuse existing shortcut error wording.
+- Access: labels match menu actions; recorders work by keyboard and announce current keys, recording state, and conflicts.
+
+Status: todo
+
 ## Later
 
 - **V2:** Record a display, window, or area as a local video; preview and save or drag the clip. Audio, camera, and video editing scope remain undecided.
