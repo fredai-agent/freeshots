@@ -525,7 +525,7 @@ Acceptance:
 - [unit] Applying a preset does not mutate its saved definition; appearance changes persist through the existing working-appearance preference for later captures and opened images.
 - [unit] A later manual appearance change shows Custom while retaining the source preset for explicit updates; matching that source again restores its active state. Reset Appearance clears the source.
 - [unit] Preset application is one chronological editor Undo/Redo step; interleaved markup, crop, and styling changes restore the correct image state and working appearance. Slider drags coalesce into one step.
-- [snap] Preset rows show generic appearance previews, names, and active checkmarks; they never store or display screenshot-derived thumbnails.
+- [snap] Preset rows show generic appearance previews, names, and active checkmarks; they never store or display screenshot-derived thumbnails. Preset names, management actions, row menus, and Undo remain readable in Light and Dark appearances using adaptive label colors.
 - [manual] The list supports keyboard selection, full-name tooltips, native scrolling, and the Format > Appearance Presets entry point.
 
 UX:

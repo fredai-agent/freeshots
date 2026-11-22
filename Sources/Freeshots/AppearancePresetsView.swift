@@ -94,6 +94,7 @@ struct AppearancePresetsView: View {
         .padding(16)
         .frame(width: 300, alignment: .leading)
         .buttonStyle(.borderless)
+        .tint(.primary)
     }
 
     private func perform(_ action: () throws -> Void) {

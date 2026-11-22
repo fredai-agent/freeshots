@@ -111,3 +111,16 @@ Cause: the recapture selector made adjustment and confirmation mandatory for eve
 Fix: capture ordinary drags on mouse release. Holding Shift through release opts into the adjustable rectangle; later moves/resizes remain adjustable without Shift until Return or Capture. Keyboard selection and Escape cancellation remain available. Event-driven regression tests cover ordinary release, Shift adjustment/resizing, and releasing Shift before mouse-up.
 
 Rule: preserve the quick drag-and-release capture path; make precision adjustment optional.
+
+
+## Appearance preset actions were hard to read
+
+Symptom: preset management actions used blue text that lost contrast against the popover material, especially in Dark appearance.
+
+Cause: borderless buttons inherited the app's accent tint.
+
+Fix: use the adaptive primary label color as the preset popover's tint, including row action menus and library Undo. Keep native disabled-state styling.
+
+Verification: the release build and grid lint pass. Native screenshots `build/review/preset-colors/presets-update-light-verified.native-19274.png` and `presets-delete-dark.native-19247.png` show readable management actions, row menus, and Undo in Light and Dark appearances.
+
+Rule: menu-style actions on translucent surfaces use semantic label colors rather than accent-colored text.
