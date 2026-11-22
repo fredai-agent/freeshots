@@ -49,7 +49,15 @@ try:
     subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'expect','Select a window','Freeshots Synthetic Capture Probe'],check=True)
    if selection=='area':
     subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'drag',','.join(map(str,data['area']))],check=True)
-   subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'key','36'],check=True)
+   if selection=='area-adjustable':
+    subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'drag',','.join(map(str,data['area'])),'shift'],check=True)
+    subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'exists','Select an area'],check=True)
+    assert len(json.loads(report.read_text()))==count-1,'Shift-drag captured before confirmation'
+    x,y,w,h=data['area']
+    subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'drag',f'{x+w},{y+h/2},10,0'],check=True)
+    assert len(json.loads(report.read_text()))==count-1,'Resizing without Shift captured before confirmation'
+   if selection in ('window','area-adjustable'):
+    subprocess.run(['swift','tools/review-ui.swift',str(app.pid),'key','36'],check=True)
   deadline=time.monotonic()+5
   while time.monotonic()<deadline:
    values=json.loads(report.read_text()) if report.exists() else []
@@ -69,16 +77,19 @@ try:
  deadline=time.monotonic()+5
  while not (out/'fullscreen').exists() and time.monotonic()<deadline:time.sleep(.1)
  assert (out/'fullscreen').exists(),'Synthetic display cover unavailable; no display capture attempted'
- after=capture(22,7)
+ capture(22,7)
+ capture(18,8,'area-adjustable')
+ after=capture(21,9)
  print(json.dumps(after,indent=2))
- assert [x['action'] for x in after]==['captureWindow','captureArea','recaptureWindow','recaptureArea','recaptureWindow','recaptureArea','recaptureScreen']
+ assert [x['action'] for x in after]==['captureWindow','captureArea','recaptureWindow','recaptureArea','recaptureWindow','recaptureArea','recaptureScreen','captureArea','recaptureArea']
  assert after[0]['width']==800 and after[4]['width']==1000
  assert [(after[i]['width'],after[i]['height']) for i in (1,3,5)]==[(200,160),(200,160),(200,160)]
  assert after[0]['rgb'][2]>.5 and after[4]['rgb'][1]>.8
  assert after[1]['rgb'][2]>.5 and after[5]['rgb'][1]>.8
  assert [after[6]['width'],after[6]['height']]==data['screenPixels']
  assert after[6]['rgb'][1]>.8
- print('PASS normal area/window selection and real global keys from another app; same window resized; same area; fresh changed pixels; independent targets; native full-screen capture of synthetic cover; one capture per key')
+ assert [(after[i]['width'],after[i]['height']) for i in (7,8)]==[(220,160),(220,160)]
+ print('PASS drag-release capture; Shift-drag, resize without Shift, Return and adjusted-area recapture; real global keys; fresh changed pixels; independent targets; native full-screen capture of synthetic cover; one capture per key')
 finally:
  if app is not None:
   app.terminate()

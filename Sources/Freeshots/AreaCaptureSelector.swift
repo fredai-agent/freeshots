@@ -42,11 +42,11 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
         } onCancel: { Task { @MainActor in self.cancel() } }
     }
     private static var reviewSelector: AreaCaptureSelector?
-    static func reviewView() -> NSView {
+    static func reviewView(adjustable: Bool = true) -> NSView {
         let selector = AreaCaptureSelector(displays:{[.init(uuid:"review",bounds:CGRect(x:0,y:0,width:640,height:400),scale:2,rotation:0)]})
         reviewSelector = selector
         let view = AreaSelectionView(frame:CGRect(x:0,y:0,width:640,height:400),origin:.zero,primaryHeight:400,selector:selector)
-        view.setReviewSelection(CGRect(x:80,y:80,width:400,height:220))
+        view.setReviewSelection(CGRect(x:80,y:80,width:400,height:220),adjustable:adjustable)
         return view
     }
     func pixelSize(for desktopRect: CGRect) -> CGSize? {
@@ -77,7 +77,7 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
 }
 
 @MainActor
-private final class AreaSelectionView: NSView {
+final class AreaSelectionView: NSView {
     private let origin: CGPoint
     private let primaryHeight: CGFloat
     private weak var selector: AreaCaptureSelector?
@@ -94,6 +94,8 @@ private final class AreaSelectionView: NSView {
     }
     private var dragStart = CGPoint.zero
     private var startRect = CGRect.zero
+    private var isDragging = false
+    private var isAdjusting = false { didSet { needsDisplay = true } }
     private enum DragKind { case create, move, resize(left: Bool, right: Bool, bottom: Bool, top: Bool) }
     private var dragKind = DragKind.create
     override var acceptsFirstResponder: Bool { true }
@@ -103,13 +105,13 @@ private final class AreaSelectionView: NSView {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group)
         setAccessibilityLabel("Select an area")
-        setAccessibilityHelp("Drag to select. Arrow keys move; Option-arrow resizes; Shift uses larger steps. Return captures; Escape cancels.")
+        setAccessibilityHelp("Drag and release to capture. Hold Shift when releasing to adjust first. Arrow keys move; Option-arrow resizes; Shift uses larger steps. Return captures; Escape cancels.")
         setAccessibilityCustomActions([
             NSAccessibilityCustomAction(name: "Capture", handler: { [weak self] in self?.confirm(); return true }),
             NSAccessibilityCustomAction(name: "Cancel", handler: { [weak self] in self?.selector?.cancel(); return true })
         ])
     }
-    func setReviewSelection(_ rect:CGRect) { selection = rect }
+    func setReviewSelection(_ rect:CGRect, adjustable:Bool) { selection = rect; isAdjusting = adjustable }
     required init?(coder: NSCoder) { nil }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     private var captureButton: CGRect { CGRect(x: max(8, selection.maxX - 96), y: max(8, selection.minY - 40), width: 96, height: 28) }
@@ -120,18 +122,21 @@ private final class AreaSelectionView: NSView {
         shade.windingRule = .evenOdd
         NSColor.black.withAlphaComponent(0.28).setFill(); shade.fill()
         guard !selection.isEmpty else {
-            drawLabel("Drag to select an area · Escape to cancel", in: CGRect(x: bounds.midX - 200, y: bounds.midY, width: 400, height: 32)); return
+            drawLabel("Drag to capture · Hold Shift to adjust · Esc to cancel", in: CGRect(x: bounds.midX - 200, y: bounds.midY, width: 400, height: 32)); return
         }
         NSColor.black.setStroke(); let border = NSBezierPath(rect: selection); border.lineWidth = 3; border.stroke()
         NSColor.white.setStroke(); border.lineWidth = 1; border.stroke()
-        for point in [CGPoint(x:selection.minX,y:selection.minY), CGPoint(x:selection.maxX,y:selection.minY), CGPoint(x:selection.minX,y:selection.maxY), CGPoint(x:selection.maxX,y:selection.maxY)] {
-            NSColor.white.setFill(); NSBezierPath(rect: CGRect(x:point.x-4,y:point.y-4,width:8,height:8)).fill()
+        if isAdjusting {
+            for point in [CGPoint(x:selection.minX,y:selection.minY), CGPoint(x:selection.maxX,y:selection.minY), CGPoint(x:selection.minX,y:selection.maxY), CGPoint(x:selection.maxX,y:selection.maxY)] {
+                NSColor.white.setFill(); NSBezierPath(rect: CGRect(x:point.x-4,y:point.y-4,width:8,height:8)).fill()
+            }
+            drawLabel("Capture ↵", in: captureButton)
         }
-        drawLabel("Capture ↵", in: captureButton)
         let desktop = AreaCaptureSelector.desktopRect(from:selection.offsetBy(dx:origin.x,dy:origin.y),primaryHeight:primaryHeight)
         let size = selector?.pixelSize(for:desktop) ?? .zero
-        let value = "\(Int(size.width)) × \(Int(size.height)) px · Esc to cancel"
-        drawLabel(value, in: CGRect(x: selection.minX, y: min(bounds.maxY - 32, selection.maxY + 8), width: 280, height: 28))
+        let hint = isAdjusting ? "Esc to cancel" : "Release to capture"
+        let value = "\(Int(size.width)) × \(Int(size.height)) px · \(hint)"
+        drawLabel(value, in: CGRect(x: selection.minX, y: min(bounds.maxY - 32, selection.maxY + 8), width: 320, height: 28))
     }
     private func drawLabel(_ text: String, in rect: CGRect) {
         NSColor.black.withAlphaComponent(0.85).setFill(); NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
@@ -139,18 +144,23 @@ private final class AreaSelectionView: NSView {
     }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if !selection.isEmpty && captureButton.contains(point) { confirm(); return }
+        if isAdjusting && !selection.isEmpty && captureButton.contains(point) { confirm(); return }
+        isDragging = true
         dragStart = point; startRect = selection
         let left = abs(point.x-selection.minX) <= 8, right = abs(point.x-selection.maxX) <= 8
         let bottom = abs(point.y-selection.minY) <= 8, top = abs(point.y-selection.maxY) <= 8
-        if !selection.isEmpty, selection.insetBy(dx:-8,dy:-8).contains(point), left || right || bottom || top {
+        if isAdjusting, !selection.isEmpty, selection.insetBy(dx:-8,dy:-8).contains(point), left || right || bottom || top {
             dragKind = .resize(left:left,right:right,bottom:bottom,top:top)
-        } else { dragKind = selection.contains(point) && !selection.isEmpty ? .move : .create }
+        } else { dragKind = isAdjusting && selection.contains(point) && !selection.isEmpty ? .move : .create }
+        if case .create = dragKind { isAdjusting = event.modifierFlags.contains(.shift) }
     }
     override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
         let point = convert(event.locationInWindow, from:nil), dx = point.x-dragStart.x, dy = point.y-dragStart.y
         switch dragKind {
-        case .create: selection = CGRect(x: min(point.x,dragStart.x), y: min(point.y,dragStart.y), width: abs(dx), height: abs(dy))
+        case .create:
+            isAdjusting = event.modifierFlags.contains(.shift)
+            selection = CGRect(x: min(point.x,dragStart.x), y: min(point.y,dragStart.y), width: abs(dx), height: abs(dy))
         case .move: selection = startRect.offsetBy(dx:dx,dy:dy)
         case .resize(let left,let right,let bottom,let top):
             let x1 = startRect.minX + (left ? dx:0), x2 = startRect.maxX + (right ? dx:0)
@@ -159,9 +169,19 @@ private final class AreaSelectionView: NSView {
         }
         selection = selection.intersection(bounds); needsDisplay = true
     }
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        mouseDragged(with:event)
+        isDragging = false
+        if !isAdjusting && !selection.isEmpty { confirm() }
+    }
+    override func flagsChanged(with event:NSEvent) {
+        if isDragging, case .create = dragKind { isAdjusting = event.modifierFlags.contains(.shift) }
+    }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { selector?.cancel(); return }
         if event.keyCode == 36 { confirm(); return }
+        if [123,124,125,126].contains(event.keyCode) { isAdjusting = true }
         if selection.isEmpty, [123,124,125,126].contains(event.keyCode) {
             selection = CGRect(x:bounds.midX-100,y:bounds.midY-60,width:200,height:120)
         }

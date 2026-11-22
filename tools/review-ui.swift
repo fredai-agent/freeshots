@@ -42,10 +42,11 @@ if CommandLine.arguments.count>3, CommandLine.arguments[2]=="inspect" {
 } else if CommandLine.arguments.count>3, CommandLine.arguments[2]=="drag" {
  let values=CommandLine.arguments[3].split(separator:",").compactMap {Double($0)}
  guard values.count==4 else {exit(2)}
+ let flags:CGEventFlags = CommandLine.arguments.count>4 && CommandLine.arguments[4]=="shift" ? .maskShift:[]
  let points=[CGPoint(x:values[0],y:values[1]),CGPoint(x:values[0]+values[2],y:values[1]+values[3])]
  for (type,point) in [(CGEventType.leftMouseDown,points[0]),(.leftMouseDragged,points[1]),(.leftMouseUp,points[1])] {
   let event=CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:.left)!
-  event.flags=[];event.setIntegerValueField(.mouseEventClickState,value:1);event.post(tap:.cghidEventTap)
+  event.flags=flags;event.setIntegerValueField(.mouseEventClickState,value:1);event.post(tap:.cghidEventTap)
   RunLoop.current.run(until:Date().addingTimeInterval(0.1))
  }
 } else if CommandLine.arguments.count>3, CommandLine.arguments[2]=="global" {

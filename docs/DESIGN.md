@@ -47,3 +47,7 @@ Instant and focused. The screenshot stays central; frequent tools sit in one pre
 Presets opens explicitly from the styling toolbar. Each preset stores only screenshot appearance values; applying it is one chronological screenshot Undo/Redo step. Saved definitions change only through explicit update, rename, and delete actions, with a separate library Undo. Naming uses a sheet after the popover closes.
 
 Recapture actions are independent and disabled until a matching successful capture in the current session. Targets are not stored on disk. Area/window selection records authoritative geometry/identity, and ScreenCaptureKit returns fresh pixels. Missing targets never fall back to another region, window, or display. Capture failure/cancellation leaves the previous editor image and edits intact.
+
+## Area selection
+
+Ordinary drag captures immediately on mouse release. Hold Shift through mouse release to keep an adjustable rectangle, then move/resize without holding Shift and confirm with Return or Capture. Resizing handles and Capture appear only in this optional adjustment mode or when selecting by keyboard. Escape cancels either path. Timed capture starts its existing countdown after selection finishes; both paths record the exact area for recapture.

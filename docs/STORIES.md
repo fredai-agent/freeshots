@@ -60,15 +60,16 @@ Acceptance:
 - [manual] Display capture records the selected display at its native pixel dimensions.
 - [manual] Window capture lets me point to a visible window and select it.
 - [manual] Settings includes Include Window Shadow, off by default; when enabled, window captures include the macOS shadow, and when disabled they omit it.
-- [manual] Area capture lets me drag a rectangle and adjust its edges before confirming.
-- [manual] Escape cancels selection; Return confirms an area selection.
+- [manual] Ordinary area capture takes the screenshot when I release the drag, without a separate confirmation step.
+- [manual] Holding Shift through the end of the drag keeps the rectangle open for moving/resizing; later adjustments do not require Shift. Return or Capture confirms it.
+- [manual] Escape cancels selection; Return confirms an adjustable or keyboard-created area selection.
 - [manual] The captured screenshot opens in the Floating Editor without an intermediate save dialog.
 - [manual] Capture works on each connected display, including mixed-resolution displays.
 
 UX:
-- Flow: Settings -> Capture -> Include Window Shadow toggle sets the window capture appearance; menu command or shortcut -> select display/window/area -> Return or click confirms -> Floating Editor; Escape cancels.
+- Flow: menu command or shortcut -> drag an area and release -> Floating Editor; hold Shift while finishing the drag -> adjust the rectangle -> Return or Capture -> Floating Editor. Window selection uses click/Return; Escape cancels. Include Window Shadow in Settings controls window capture appearance.
 - Surface: lightweight capture overlay for selection, plus the Include Window Shadow toggle in Settings.
-- States: Include Window Shadow is off by default; area selection shows its bounds and dimensions; window selection highlights the target; capture errors explain how to grant Screen Recording access in System Settings.
+- States: Include Window Shadow is off by default; ordinary area dragging shows bounds and dimensions with no handles or Capture button; Shift-drag exposes adjustment handles and Capture; window selection highlights the target; capture errors explain how to grant Screen Recording access in System Settings.
 - Words: "Select an area", "Select a window", "Select a display", "Capture", "Include Window Shadow".
 - Access: keyboard can move and resize an area selection; VoiceOver announces selection bounds and confirmation/cancel actions; Include Window Shadow is keyboard accessible; selection is not communicated by color alone.
 
@@ -615,7 +616,7 @@ Depends: S-003, S-018
 Acceptance:
 - [manual] Recapture Area appears in the menu bar and application File menu, disabled until a successful ordinary or timed area capture in this session; it remains available after window or screen capture.
 - [unit] Only successful area capture establishes or replaces the in-memory area target. Canceled/failed capture, opening an image, and reopening a remembered screenshot do not change it; relaunch clears it.
-- [manual] The original area selector records the confirmed rectangle and participating displays while retaining drag/edge adjustment, dimensions, keyboard controls, Return confirmation, and Escape cancellation from S-003.
+- [manual] The area selector records the captured rectangle and participating displays. Ordinary drag captures on release; Shift-drag keeps optional edge adjustment, dimensions, keyboard controls, Return confirmation, and Escape cancellation from S-003.
 - [manual] Recapture obtains fresh pixels of exactly the stored rectangle, regardless of pointer position or the previous screenshot crop; verify secondary and mixed-resolution displays and spanning regions.
 - [unit] Initial and repeated spanning-area capture share the documented largest-participating-scale raster contract, outward pixel-grid rounding, and transparent display gaps.
 - [unit] Display identity, geometry, scale, or rotation mismatches make the target unavailable without clamping, relocating it, or replacing another target.

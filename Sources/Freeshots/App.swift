@@ -733,7 +733,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 FeatureReviewSupport.showSettings()
             }
-            if page == "area-selection" { FeatureReviewSupport.show(AreaCaptureSelector.reviewView(),title:"Area Selection",size:NSSize(width:640,height:400)) }
+            if page == "area-selection" || page == "area-selection-drag" { FeatureReviewSupport.show(AreaCaptureSelector.reviewView(adjustable:page == "area-selection"),title:"Area Selection",size:NSSize(width:640,height:400)) }
             if page == "window-selection" { FeatureReviewSupport.show(WindowCaptureSelector.reviewView(),title:"Window Selection",size:NSSize(width:640,height:400)) }
             if page == "presets-save" || page == "presets-name-error" { coordinator.requestPresetName(.save) }
             else if page == "presets-rename", let id = coordinator.presets.sourcePreset?.id { coordinator.requestPresetName(.rename(id)) }

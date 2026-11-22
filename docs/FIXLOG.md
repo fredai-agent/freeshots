@@ -100,3 +100,14 @@ Cause: the selector label bypassed AreaRasterLayout.
 Fix: derive the label from the same backing-scale and outward-rounding calculation as capture, verified with a fractional-origin Retina fixture.
 
 Rule: derive capture dimensions from the actual raster contract used to export pixels.
+
+
+## Area capture required an extra confirmation
+
+Symptom: a normal area drag left a resizable rectangle instead of taking the screenshot on release.
+
+Cause: the recapture selector made adjustment and confirmation mandatory for every drag.
+
+Fix: capture ordinary drags on mouse release. Holding Shift through release opts into the adjustable rectangle; later moves/resizes remain adjustable without Shift until Return or Capture. Keyboard selection and Escape cancellation remain available. Event-driven regression tests cover ordinary release, Shift adjustment/resizing, and releasing Shift before mouse-up.
+
+Rule: preserve the quick drag-and-release capture path; make precision adjustment optional.
