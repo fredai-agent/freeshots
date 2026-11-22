@@ -124,8 +124,17 @@ final class AreaSelectionView: NSView {
         guard !selection.isEmpty else {
             drawLabel("Drag to capture · Hold Shift to adjust · Esc to cancel", in: CGRect(x: bounds.midX - 200, y: bounds.midY, width: 400, height: 32)); return
         }
-        NSColor.black.setStroke(); let border = NSBezierPath(rect: selection); border.lineWidth = 3; border.stroke()
-        NSColor.white.setStroke(); border.lineWidth = 1; border.stroke()
+        NSGraphicsContext.saveGraphicsState()
+        let edgeShadow = NSShadow()
+        edgeShadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+        edgeShadow.shadowBlurRadius = 3
+        edgeShadow.shadowOffset = .zero
+        edgeShadow.set()
+        NSColor.white.setStroke()
+        let border = NSBezierPath(rect: selection)
+        border.lineWidth = 1
+        border.stroke()
+        NSGraphicsContext.restoreGraphicsState()
         if isAdjusting {
             for point in [CGPoint(x:selection.minX,y:selection.minY), CGPoint(x:selection.maxX,y:selection.minY), CGPoint(x:selection.minX,y:selection.maxY), CGPoint(x:selection.maxX,y:selection.maxY)] {
                 NSColor.white.setFill(); NSBezierPath(rect: CGRect(x:point.x-4,y:point.y-4,width:8,height:8)).fill()

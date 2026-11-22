@@ -51,3 +51,5 @@ Recapture actions are independent and disabled until a matching successful captu
 ## Area selection
 
 Ordinary drag captures immediately on mouse release. Hold Shift through mouse release to keep an adjustable rectangle, then move/resize without holding Shift and confirm with Return or Capture. Resizing handles and Capture appear only in this optional adjustment mode or when selecting by keyboard. Escape cancels either path. Timed capture starts its existing countdown after selection finishes; both paths record the exact area for recapture.
+
+The selection boundary uses one thin white outline with a soft shadow over the dimmed desktop. Keep it visually light in both ordinary dragging and optional adjustment.

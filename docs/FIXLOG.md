@@ -124,3 +124,16 @@ Fix: use the adaptive primary label color as the preset popover's tint, includin
 Verification: the release build and grid lint pass. Native screenshots `build/review/preset-colors/presets-update-light-verified.native-19274.png` and `presets-delete-dark.native-19247.png` show readable management actions, row menus, and Undo in Light and Dark appearances.
 
 Rule: menu-style actions on translucent surfaces use semantic label colors rather than accent-colored text.
+
+
+## Area selection had a heavy double outline
+
+Symptom: the area boundary looked like stacked black and white frames.
+
+Cause: the selector stroked the rectangle twice, first in black at 3 pt and then in white at 1 pt.
+
+Fix: draw one 1 pt white outline with a soft, low-opacity shadow. Restore the graphics state afterward so the shadow does not affect handles or labels.
+
+Verification: release build and grid lint pass. Native previews over light and dark backgrounds show one clean edge in both ordinary dragging and Shift adjustment; see `build/review/area-outline/contact-sheet.png`.
+
+Rule: capture boundaries use a single light edge; use subtle shadow and exterior dimming for separation from screen content.
