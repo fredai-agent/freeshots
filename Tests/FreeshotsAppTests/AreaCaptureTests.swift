@@ -13,6 +13,45 @@ import FreeshotsCore
     #expect(AreaCaptureSelector.desktopRect(from: CGRect(x: -80, y: 100, width: 40, height: 50), primaryHeight: 1000) == CGRect(x: -80, y: 850, width: 40, height: 50))
 }
 
+@MainActor @Test func areaOverlayKeepsEachDisplayFrame() {
+    let mac = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let tv = CGRect(x: 1512, y: -589, width: 3840, height: 2160)
+    #expect(AreaCaptureSelector.overlayFrames(matching: [mac, tv]) == [mac, tv])
+    let desktop = AreaCaptureSelector.desktopRect(from: tv, primaryHeight: 982)
+    #expect(desktop.width == 3840)
+    #expect(AreaCaptureSelector.appKitFrame(for: desktop, primaryHeight: 982) == tv)
+}
+
+@MainActor @Test func wideDisplaySelectionUsesThatDisplayWidth() async {
+    let primaryHeight: CGFloat = 1000
+    let mac = DisplayCaptureSnapshot(uuid: "mac", bounds: CGRect(x: 0, y: 0, width: 1512, height: primaryHeight), scale: 2, rotation: 0)
+    let tv = DisplayCaptureSnapshot(uuid: "tv", bounds: CGRect(x: 1512, y: 0, width: 3840, height: primaryHeight), scale: 1, rotation: 0)
+    let selector = AreaCaptureSelector(displays: { [mac, tv] }, present: { selector in
+        let view = AreaSelectionView(frame: CGRect(x: 0, y: 0, width: tv.bounds.width, height: primaryHeight),
+            origin: CGPoint(x: tv.bounds.minX, y: 0), primaryHeight: primaryHeight, selector: selector)
+        view.mouseDown(with: areaMouse(.leftMouseDown, 0, 0))
+        view.mouseDragged(with: areaMouse(.leftMouseDragged, tv.bounds.width, primaryHeight))
+        view.mouseUp(with: areaMouse(.leftMouseUp, tv.bounds.width, primaryHeight))
+        selector.cancel()
+    })
+    #expect(await selector.select()?.rect == tv.bounds)
+}
+
+@MainActor @Test func areaDragCrossesOntoAWiderDisplay() async {
+    let primaryHeight: CGFloat = 800
+    let mac = DisplayCaptureSnapshot(uuid: "mac", bounds: CGRect(x: 0, y: 0, width: 1000, height: primaryHeight), scale: 2, rotation: 0)
+    let tv = DisplayCaptureSnapshot(uuid: "tv", bounds: CGRect(x: 1000, y: 0, width: 3840, height: primaryHeight), scale: 1, rotation: 0)
+    let selector = AreaCaptureSelector(displays: { [mac, tv] }, present: { selector in
+        let view = AreaSelectionView(frame: CGRect(x: 0, y: 0, width: 1000, height: primaryHeight),
+            origin: .zero, primaryHeight: primaryHeight, selector: selector)
+        view.mouseDown(with: areaMouse(.leftMouseDown, 900, 100))
+        view.mouseDragged(with: areaMouse(.leftMouseDragged, 1200, 300))
+        view.mouseUp(with: areaMouse(.leftMouseUp, 1200, 300))
+        selector.cancel()
+    })
+    #expect(await selector.select()?.rect == CGRect(x: 900, y: 500, width: 300, height: 200))
+}
+
 @MainActor @Test func areaCaptureRevalidatesGeometry() async {
     let invalid = AreaCaptureTarget(rect: CGRect(x: 0, y: 0, width: 10, height: 10), displays: [])
     await #expect(throws: (any Error).self) { try await ScreenCaptureService.shared.captureArea(invalid) }

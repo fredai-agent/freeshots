@@ -2,6 +2,16 @@ import Foundation
 import Testing
 @testable import FreeshotsCore
 
+@Test func captureScaleKeepsTheReportedFactorWhenTheBackingStoreMatches() {
+    let scale = DisplayPointScale.resolve(reported: 2, pointSize: CGSize(width: 2560, height: 1440), backingSize: CGSize(width: 5120, height: 2880))
+    #expect(scale == 2)
+}
+
+@Test func captureScaleFollowsTheBackingStoreWhenTheReportedFactorDisagrees() {
+    let scale = DisplayPointScale.resolve(reported: 2, pointSize: CGSize(width: 3840, height: 2160), backingSize: CGSize(width: 3840, height: 2160))
+    #expect(scale == 1)
+}
+
 @Test func mixedScaleRasterDimensions() throws {
     let displays = [
         DisplayCaptureSnapshot(uuid: "a", bounds: .init(x: 0, y: 0, width: 100, height: 100), scale: 1, rotation: 0),

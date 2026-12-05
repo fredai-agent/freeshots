@@ -13,8 +13,10 @@ struct WindowCaptureCandidate {
     private let candidates: () async throws -> [WindowCaptureCandidate]
     private let present: ((WindowCaptureSelector) -> Void)?
     private var continuation: CheckedContinuation<WindowCaptureTarget?, Never>?
-    private var panel: CaptureSelectionPanel?
+    private var panels: [CaptureSelectionPanel] = []
+    private var views: [WindowSelectionView] = []
     private var choices: [WindowCaptureCandidate] = []
+    fileprivate var highlighted = 0
     init(candidates: @escaping () async throws -> [WindowCaptureCandidate], present: ((WindowCaptureSelector) -> Void)? = nil) {
         self.candidates = candidates; self.present = present
     }
@@ -41,19 +43,42 @@ struct WindowCaptureCandidate {
     func cancel() { finish(nil) }
     func finish(_ target: WindowCaptureTarget?) {
         let continuation = continuation; self.continuation = nil
-        panel?.orderOut(nil); panel?.close(); panel = nil
+        for panel in panels { panel.orderOut(nil); panel.close() }
+        panels.removeAll(); views.removeAll()
         continuation?.resume(returning: target)
     }
+    fileprivate func register(_ view: WindowSelectionView) {
+        if !views.contains(where: { $0 === view }) { views.append(view) }
+    }
+    fileprivate func highlight(_ index: Int) {
+        guard choices.indices.contains(index), index != highlighted else { return }
+        highlighted = index
+        views.forEach { $0.reflectHighlight() }
+    }
+    fileprivate func stepHighlight(_ delta: Int) {
+        guard !choices.isEmpty else { return }
+        highlight((highlighted + delta + choices.count) % choices.count)
+    }
     private func showPanel() {
-        guard let first = NSScreen.screens.first else { cancel(); return }
-        let frame = NSScreen.screens.dropFirst().reduce(first.frame) { $0.union($1.frame) }
-        let panel = CaptureSelectionPanel(frame: frame)
-        let view = WindowSelectionView(frame: CGRect(origin:.zero,size:frame.size), origin:frame.origin,
-            primaryHeight:first.frame.height, candidates:choices, selector:self)
-        panel.contentView = view
-        panel.acceptsMouseMovedEvents = true
-        panel.orderFrontRegardless(); panel.makeKey(); panel.makeFirstResponder(view)
-        self.panel = panel
+        let screens = NSScreen.screens
+        let frames = AreaCaptureSelector.overlayFrames(matching: screens.map(\.frame))
+        guard screens.count == frames.count, let primary = screens.first else { cancel(); return }
+        for frame in frames {
+            let panel = CaptureSelectionPanel(frame: frame)
+            let view = WindowSelectionView(frame: CGRect(origin: .zero, size: frame.size), origin: frame.origin,
+                primaryHeight: primary.frame.height, candidates: choices, selector: self)
+            view.autoresizingMask = [.width, .height]
+            panel.contentView = view
+            panel.acceptsMouseMovedEvents = true
+            panel.setFrame(frame, display: false)
+            panel.orderFrontRegardless()
+            panel.setFrame(frame, display: true)
+            panels.append(panel)
+        }
+        let mouse = NSEvent.mouseLocation
+        let active = panels.first { $0.frame.contains(mouse) } ?? panels.first
+        active?.makeKey()
+        if let view = active?.contentView { active?.makeFirstResponder(view) }
     }
 }
 
@@ -62,11 +87,13 @@ struct WindowCaptureCandidate {
     let primaryHeight: CGFloat
     let candidates: [WindowCaptureCandidate]
     weak var selector: WindowCaptureSelector?
-    private var selected = 0 { didSet { needsDisplay = true; setAccessibilityValue(candidates[selected].name) } }
+    private var selected: Int { selector?.highlighted ?? 0 }
     override var acceptsFirstResponder: Bool { true }
     init(frame:CGRect, origin:CGPoint, primaryHeight:CGFloat, candidates:[WindowCaptureCandidate], selector:WindowCaptureSelector) {
         self.origin = origin; self.primaryHeight = primaryHeight; self.candidates = candidates; self.selector = selector
         super.init(frame:frame)
+        autoresizingMask = [.width, .height]
+        selector.register(self)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Select a window")
         setAccessibilityValue(candidates.first?.name)
         setAccessibilityHelp("Tab chooses the next window; Shift-Tab chooses the previous. Return captures; Escape cancels.")
@@ -77,6 +104,15 @@ struct WindowCaptureCandidate {
         ])
     }
     required init?(coder:NSCoder) { nil }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+    fileprivate func reflectHighlight() {
+        needsDisplay = true
+        if candidates.indices.contains(selected) { setAccessibilityValue(candidates[selected].name) }
+    }
     override func draw(_ dirtyRect:NSRect) {
         guard candidates.indices.contains(selected) else { return }
         let candidate = candidates[selected]
@@ -93,13 +129,13 @@ struct WindowCaptureCandidate {
     override func mouseMoved(with event:NSEvent) {
         let point = convert(event.locationInWindow,from:nil)
         let desktop = CGPoint(x:point.x+origin.x,y:primaryHeight-point.y-origin.y)
-        if let index = candidates.firstIndex(where: { $0.frame.contains(desktop) }) { selected = index }
+        if let index = candidates.firstIndex(where: { $0.frame.contains(desktop) }) { selector?.highlight(index) }
     }
     override func mouseDown(with event:NSEvent) {
         let point = convert(event.locationInWindow,from:nil)
         let desktop = CGPoint(x:point.x+origin.x,y:primaryHeight-point.y-origin.y)
         guard let index = candidates.firstIndex(where: { $0.frame.contains(desktop) }) else { return }
-        selected = index
+        selector?.highlight(index)
         confirm()
     }
     override func keyDown(with event:NSEvent) {
@@ -112,6 +148,6 @@ struct WindowCaptureCandidate {
         default: break
         }
     }
-    private func step(_ delta:Int) { if !candidates.isEmpty { selected = (selected+delta+candidates.count)%candidates.count } }
+    private func step(_ delta:Int) { selector?.stepHighlight(delta) }
     private func confirm() { if candidates.indices.contains(selected) { selector?.finish(candidates[selected].target) } }
 }

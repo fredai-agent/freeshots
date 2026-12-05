@@ -8,11 +8,17 @@ extension ScreenCaptureService {
         return CFUUIDCreateString(nil,uuid) as String
     }
     static func currentDisplaySnapshots() -> [DisplayCaptureSnapshot] {
-        NSScreen.screens.compactMap { screen in
+        let screens = NSScreen.screens
+        guard let primaryHeight = screens.first?.frame.height else { return [] }
+        return screens.compactMap { screen in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { return nil }
             let uuid = displayUUID(id)
             guard !uuid.isEmpty else { return nil }
-            return .init(uuid: uuid, bounds: CGDisplayBounds(id), scale: screen.backingScaleFactor, rotation: CGDisplayRotation(id))
+            let points = screen.frame.size
+            let backing = screen.convertRectToBacking(CGRect(origin: .zero, size: points)).size
+            let scale = DisplayPointScale.resolve(reported: screen.backingScaleFactor, pointSize: points, backingSize: backing)
+            let bounds = AreaCaptureSelector.desktopRect(from: screen.frame, primaryHeight: primaryHeight)
+            return .init(uuid: uuid, bounds: bounds, scale: scale, rotation: CGDisplayRotation(id))
         }
     }
     func currentDisplaySnapshots() -> [DisplayCaptureSnapshot] { Self.currentDisplaySnapshots() }

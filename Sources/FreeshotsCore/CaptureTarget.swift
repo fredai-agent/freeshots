@@ -46,6 +46,31 @@ public struct DisplayCaptureSnapshot: Equatable, Sendable {
     public static func find(uuid: String, in displays: [Self]) -> Self? { displays.first { $0.uuid == uuid } }
 }
 
+public enum DisplayPointScale {
+    /// `backingScaleFactor` stays 2 for normal scaled modes, where the backing store is exactly twice the point size.
+    /// Some external displays, including 4K TVs, report a factor that does not match `convertRectToBacking`.
+    /// Capture must follow the backing store the user is looking at.
+    public static func resolve(reported: CGFloat, pointSize: CGSize, backingSize: CGSize) -> CGFloat {
+        guard reported.isFinite, reported > 0 else { return measured(pointSize: pointSize, backingSize: backingSize) ?? 1 }
+        guard let widthScale = axis(backingSize.width, pointSize.width),
+              let heightScale = axis(backingSize.height, pointSize.height) else { return reported }
+        if abs(widthScale - reported) < 0.01, abs(heightScale - reported) < 0.01 { return reported }
+        return max(widthScale, heightScale)
+    }
+
+    private static func measured(pointSize: CGSize, backingSize: CGSize) -> CGFloat? {
+        guard let widthScale = axis(backingSize.width, pointSize.width),
+              let heightScale = axis(backingSize.height, pointSize.height) else { return nil }
+        return max(widthScale, heightScale)
+    }
+
+    private static func axis(_ backing: CGFloat, _ points: CGFloat) -> CGFloat? {
+        guard points > 0, backing > 0, backing.isFinite, points.isFinite else { return nil }
+        let scale = backing / points
+        return scale.isFinite && scale > 0 ? scale : nil
+    }
+}
+
 public struct AreaCaptureTarget: Equatable, Sendable {
     /// CoreGraphics desktop coordinates: top-left origin, measured in points.
     public let rect: CGRect

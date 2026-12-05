@@ -8,7 +8,8 @@ final class CaptureSelectionPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     init(frame: CGRect) {
-        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        // Defer the window device until setFrame places it on one screen, so it picks up that screen's backing scale.
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         level = .screenSaver
@@ -16,6 +17,10 @@ final class CaptureSelectionPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
     }
+
+    /// Full-screen shades must stay on the frame we set. The default implementation
+    /// pulls a window onto one display when Spaces are per-display.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 @MainActor
@@ -23,7 +28,10 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
     private let displays: () -> [DisplayCaptureSnapshot]
     private let present: (AreaCaptureSelector) -> Void
     private var continuation: CheckedContinuation<AreaCaptureTarget?, Never>?
-    private var panel: CaptureSelectionPanel?
+    private var panels: [CaptureSelectionPanel] = []
+    private var views: [AreaSelectionView] = []
+    fileprivate var selection = CGRect.zero
+    fileprivate var isAdjusting = false
     var isSelecting: Bool { continuation != nil }
 
     init(displays: @escaping () -> [DisplayCaptureSnapshot], present: @escaping (AreaCaptureSelector) -> Void = { $0.showPanel() }) {
@@ -32,6 +40,13 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
     static func desktopRect(from appKitRect: CGRect, primaryHeight: CGFloat) -> CGRect {
         CGRect(x: appKitRect.minX, y: primaryHeight - appKitRect.maxY, width: appKitRect.width, height: appKitRect.height)
     }
+    static func appKitFrame(for desktopBounds: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: desktopBounds.minX, y: primaryHeight - desktopBounds.maxY, width: desktopBounds.width, height: desktopBounds.height)
+    }
+    /// One overlay per display. A union window is assigned to a single display when each
+    /// display has its own Spaces, and a window born on a Retina screen keeps that backing
+    /// scale on a 1× TV, so the shade stops short of the TV's width.
+    static func overlayFrames(matching screenFrames: [CGRect]) -> [CGRect] { screenFrames }
     func select() async -> AreaCaptureTarget? {
         guard !isSelecting else { return nil }
         return await withTaskCancellationHandler {
@@ -58,21 +73,54 @@ final class AreaCaptureSelector: AreaCaptureSelecting {
         guard rect.width >= 1, rect.height >= 1, !participating.isEmpty else { return }
         finish(.init(rect: rect, displays: participating))
     }
+    fileprivate func register(_ view: AreaSelectionView) {
+        if !views.contains(where: { $0 === view }) { views.append(view) }
+    }
+    fileprivate func updateSelection(_ global: CGRect, adjusting: Bool? = nil, primaryHeight: CGFloat) {
+        let clamped = clamp(global, primaryHeight: primaryHeight)
+        let next = clamped.isNull || clamped.isEmpty ? CGRect.zero : clamped
+        let selectionChanged = next != selection
+        let adjustingChanged = adjusting.map { $0 != isAdjusting } ?? false
+        if let adjusting { isAdjusting = adjusting }
+        selection = next
+        guard selectionChanged || adjustingChanged else { return }
+        views.forEach { $0.syncOverlay() }
+    }
+    fileprivate func clamp(_ global: CGRect, primaryHeight: CGFloat) -> CGRect {
+        let frames = displays().map { Self.appKitFrame(for: $0.bounds, primaryHeight: primaryHeight) }
+            .filter { $0.width > 0 && $0.height > 0 && !$0.isNull && !$0.isInfinite }
+        guard let first = frames.first else { return global }
+        let limits = frames.dropFirst().reduce(first) { $0.union($1) }
+        let clamped = global.intersection(limits)
+        return clamped.isNull || clamped.isEmpty ? .zero : clamped
+    }
     private func finish(_ target: AreaCaptureTarget?) {
         let continuation = continuation
         self.continuation = nil
-        panel?.orderOut(nil); panel?.close(); panel = nil
+        for panel in panels { panel.orderOut(nil); panel.close() }
+        panels.removeAll(); views.removeAll()
         continuation?.resume(returning: target)
     }
     fileprivate func showPanel() {
-        guard let first = NSScreen.screens.first else { cancel(); return }
-        let frame = NSScreen.screens.dropFirst().reduce(first.frame) { $0.union($1.frame) }
-        let panel = CaptureSelectionPanel(frame: frame)
-        let view = AreaSelectionView(frame: CGRect(origin: .zero, size: frame.size), origin: frame.origin,
-            primaryHeight: first.frame.height, selector: self)
-        panel.contentView = view
-        panel.orderFrontRegardless(); panel.makeKey(); panel.makeFirstResponder(view)
-        self.panel = panel
+        let screens = NSScreen.screens
+        let frames = Self.overlayFrames(matching: screens.map(\.frame))
+        guard screens.count == frames.count, let primary = screens.first else { cancel(); return }
+        let primaryHeight = primary.frame.height
+        for frame in frames {
+            let panel = CaptureSelectionPanel(frame: frame)
+            let view = AreaSelectionView(frame: CGRect(origin: .zero, size: frame.size), origin: frame.origin,
+                primaryHeight: primaryHeight, selector: self)
+            view.autoresizingMask = [.width, .height]
+            panel.contentView = view
+            panel.setFrame(frame, display: false)
+            panel.orderFrontRegardless()
+            panel.setFrame(frame, display: true)
+            panels.append(panel)
+        }
+        let mouse = NSEvent.mouseLocation
+        let active = panels.first { $0.frame.contains(mouse) } ?? panels.first
+        active?.makeKey()
+        if let view = active?.contentView { active?.makeFirstResponder(view) }
     }
 }
 
@@ -81,21 +129,20 @@ final class AreaSelectionView: NSView {
     private let origin: CGPoint
     private let primaryHeight: CGFloat
     private weak var selector: AreaCaptureSelector?
-    private var selection = CGRect.zero {
-        didSet {
-            needsDisplay = true
-            if selection.isNull || selection.isEmpty { setAccessibilityValue("No area selected") }
-            else {
-                let rect = AreaCaptureSelector.desktopRect(from:selection.offsetBy(dx:origin.x,dy:origin.y),primaryHeight:primaryHeight)
-                setAccessibilityValue("X \(Int(rect.minX)), Y \(Int(rect.minY)), \(Int(rect.width)) by \(Int(rect.height)) points")
-            }
-            NSAccessibility.post(element:self,notification:.valueChanged)
+    private var selection: CGRect {
+        get {
+            guard let selector, !selector.selection.isEmpty else { return .zero }
+            return selector.selection.offsetBy(dx: -origin.x, dy: -origin.y)
         }
+        set { selector?.updateSelection(newValue.offsetBy(dx: origin.x, dy: origin.y), primaryHeight: primaryHeight) }
     }
     private var dragStart = CGPoint.zero
     private var startRect = CGRect.zero
     private var isDragging = false
-    private var isAdjusting = false { didSet { needsDisplay = true } }
+    private var isAdjusting: Bool {
+        get { selector?.isAdjusting ?? false }
+        set { selector?.updateSelection(selector?.selection ?? .zero, adjusting: newValue, primaryHeight: primaryHeight) }
+    }
     private enum DragKind { case create, move, resize(left: Bool, right: Bool, bottom: Bool, top: Bool) }
     private var dragKind = DragKind.create
     override var acceptsFirstResponder: Bool { true }
@@ -103,6 +150,8 @@ final class AreaSelectionView: NSView {
     init(frame: CGRect, origin: CGPoint, primaryHeight: CGFloat, selector: AreaCaptureSelector) {
         self.origin = origin; self.primaryHeight = primaryHeight; self.selector = selector
         super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        selector.register(self)
         setAccessibilityElement(true); setAccessibilityRole(.group)
         setAccessibilityLabel("Select an area")
         setAccessibilityHelp("Drag and release to capture. Hold Shift when releasing to adjust first. Arrow keys move; Option-arrow resizes; Shift uses larger steps. Return captures; Escape cancels.")
@@ -152,6 +201,8 @@ final class AreaSelectionView: NSView {
         (text as NSString).draw(at: CGPoint(x: rect.minX+8, y: rect.minY+6), withAttributes: [.foregroundColor:NSColor.white,.font:NSFont.systemFont(ofSize:13)])
     }
     override func mouseDown(with event: NSEvent) {
+        window?.makeKey()
+        window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         if isAdjusting && !selection.isEmpty && captureButton.contains(point) { confirm(); return }
         isDragging = true
@@ -176,7 +227,7 @@ final class AreaSelectionView: NSView {
             let y1 = startRect.minY + (bottom ? dy:0), y2 = startRect.maxY + (top ? dy:0)
             selection = CGRect(x:min(x1,x2),y:min(y1,y2),width:abs(x2-x1),height:abs(y2-y1))
         }
-        selection = selection.intersection(bounds); needsDisplay = true
+        selection = clampToDisplays(selection); needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
         guard isDragging else { return }
@@ -199,7 +250,21 @@ final class AreaSelectionView: NSView {
         let dy: CGFloat = event.keyCode == 125 ? -step : event.keyCode == 126 ? step:0
         if event.modifierFlags.contains(.option) { selection.size.width = max(1, selection.width+dx); selection.size.height = max(1, selection.height+dy) }
         else { selection = selection.offsetBy(dx:dx,dy:dy) }
-        selection = selection.intersection(bounds); needsDisplay = true
+        selection = clampToDisplays(selection); needsDisplay = true
+    }
+    fileprivate func syncOverlay() {
+        needsDisplay = true
+        if selection.isNull || selection.isEmpty { setAccessibilityValue("No area selected") }
+        else {
+            let rect = AreaCaptureSelector.desktopRect(from: selection.offsetBy(dx: origin.x, dy: origin.y), primaryHeight: primaryHeight)
+            setAccessibilityValue("X \(Int(rect.minX)), Y \(Int(rect.minY)), \(Int(rect.width)) by \(Int(rect.height)) points")
+        }
+        NSAccessibility.post(element: self, notification: .valueChanged)
+    }
+    private func clampToDisplays(_ local: CGRect) -> CGRect {
+        guard let selector else { return local }
+        let global = local.offsetBy(dx: origin.x, dy: origin.y)
+        return selector.clamp(global, primaryHeight: primaryHeight).offsetBy(dx: -origin.x, dy: -origin.y)
     }
     private func confirm() {
         let global = selection.offsetBy(dx: origin.x, dy: origin.y)

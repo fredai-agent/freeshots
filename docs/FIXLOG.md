@@ -1,5 +1,15 @@
 # Fix log
 
+## Area selection left part of a 4K TV undimmed
+
+Symptom: on an external 4K TV, the area-selection shade did not cover the full width, and the screenshot was not the region on screen. Changing display scaling on a single local display did not reproduce it.
+
+Cause: one overlay window used the union of every display. With separate Spaces, macOS keeps that window on a single display. Created from a Retina screen, the same window also keeps that screen's backing scale, so on a 1× TV the shade covers only part of the width and the drag no longer matches display points.
+
+Fix: put one overlay on each display, created on that display, and keep one selection in desktop points clamped to the union of the displays. Derive capture bounds from the same AppKit frames, and use the backing-store scale when it disagrees with `backingScaleFactor`.
+
+Rule: never cover multiple displays with one selection window. Create each shade on its own screen and capture in that screen's point frame.
+
 ## Screen Recording access was never requested
 
 Symptom: Freeshots showed a Screen Recording message, but no prompt appeared and the app was absent from the Screen Recording list.
