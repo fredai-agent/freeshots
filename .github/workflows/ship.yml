@@ -1,0 +1,16 @@
+name: Ship
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  ship:
+    uses: l2fprod-vibes/shipper/.github/workflows/ship.yml@v0.1.0
+    secrets: inherit

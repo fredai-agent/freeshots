@@ -1,0 +1,16 @@
+name: Freeshots
+platform: macos
+bundle_id: com.l2fprod.freeshots
+
+build:
+  runner: xcode-27
+  driver: swiftpm
+  script: ./build.sh
+  product: Freeshots.app
+  universal: true
+
+cask:
+  name: freeshots
+  description: Capture and annotate screenshots locally
+  homepage: https://github.com/l2fprod-vibes/freeshots
+  tap: l2fprod-vibes/homebrew-tap
