@@ -12,5 +12,5 @@ permissions:
 
 jobs:
   ship:
-    uses: l2fprod-vibes/shipper/.github/workflows/ship.yml@v0.1.0
+    uses: l2fprod-vibes/shipper/.github/workflows/ship.yml@v0.1.1
     secrets: inherit
